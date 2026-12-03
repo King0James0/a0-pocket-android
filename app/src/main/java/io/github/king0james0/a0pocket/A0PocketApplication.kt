@@ -8,8 +8,14 @@ import android.content.Context
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.VideoFrameDecoder
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
+import android.net.ConnectivityManager
+import android.net.Network
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.demo.DemoData
+import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +47,17 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         LogCollector.init(this)
         ConfigManager.init(this)
         installBouncyCastle()
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // Option C (A2): a live line only while the app is on screen. ProcessLifecycleOwner's ON_STOP
+        // comes when the last activity leaves; the line drops 5 s after it.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = Live.line.onForeground()
+            override fun onStop(owner: LifecycleOwner) = Live.line.onBackground()
+        })
+        (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = Live.line.onNetworkAvailable()
+            })
+        val nm =getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // Delete the Phase-1 approvals channel left over from earlier installs.
         // No-op on fresh installs.

@@ -37,7 +37,6 @@ import androidx.navigation.compose.rememberNavController
 import io.github.king0james0.a0pocket.chat.ChatRepository
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.notifications.NotificationsRepository
-import io.github.king0james0.a0pocket.service.A0PocketService
 import io.github.king0james0.a0pocket.ui.chat.ChatDrawerContent
 import io.github.king0james0.a0pocket.ui.chat.ChatHistoryScreen
 import io.github.king0james0.a0pocket.ui.chat.ChatScreen
@@ -64,10 +63,7 @@ fun MainScaffold() {
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        A0PocketService.start(context)
-        // Initial bell-state hydration. Subsequent updates flow through the
-        // service's push poller (which calls NotificationsRepository.onPushArrived)
-        // and through the modal's own on-attach refresh.
+        // Initial bell-state hydration (the old routes, until A8 moves the bell to the what-is-new list).
         NotificationsRepository.refresh()
     }
 
