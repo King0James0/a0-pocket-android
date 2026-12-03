@@ -108,4 +108,16 @@ class PocketApiTest {
             assertTrue(e.message.orEmpty().contains("agent_zero"))
         }
     }
+
+    /** A lost network is a PocketApiException, so the chat screens' one catch shows it instead of crashing. */
+    @Test
+    fun aLostNetworkIsAPocketApiException() = runBlocking {
+        val down = okhttp3.OkHttpClient.Builder().addInterceptor { throw java.io.IOException("unreachable") }.build()
+        try {
+            PocketApi("https://a0.example.com:8443", { key }, down).chatsList()
+            fail("a lost network must throw")
+        } catch (e: PocketApiException) {
+            assertEquals("no_connection", e.code)
+        }
+    }
 }

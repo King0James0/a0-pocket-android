@@ -3,6 +3,7 @@ package io.github.king0james0.a0pocket.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -35,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import io.github.king0james0.a0pocket.ui.theme.LocalPocketMotion
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
+import io.github.king0james0.a0pocket.ui.theme.wellEdge
 
 /**
  * A card with depth and light (item A4, enhancement 2): two layered shadows (near + far), a soft vertical
@@ -84,17 +86,21 @@ fun PocketButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
         shape = RoundedCornerShape(PocketSize.control),
         colors = if (quiet) ButtonDefaults.buttonColors(containerColor = c.fill, contentColor = c.accent)
         else ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
+        // A quiet button is the fill colour, so in Graphite it takes the icon well's edge to stand apart from its card.
+        border = if (quiet) c.wellEdge?.let { BorderStroke(1.dp, it) } else null,
         contentPadding = PaddingValues(horizontal = 18.dp),
         modifier = modifier.defaultMinSize(minHeight = PocketSize.touch).pressScale(source),
     ) { Text(text, style = MaterialTheme.typography.labelLarge) }
 }
 
-/** The 44 dp icon well of a list row: the fill colour, the icon in the accent. */
+/** The 44 dp icon well of a list row: the fill colour, the icon in the accent, and in Graphite the 1 dp edge. */
 @Composable
 fun IconWell(content: @Composable () -> Unit) {
     val c = LocalPocket.current
+    val shape = RoundedCornerShape(PocketSize.control)
     Box(
-        Modifier.size(PocketSize.touch).clip(RoundedCornerShape(PocketSize.control)).background(c.fill),
+        Modifier.size(PocketSize.touch).clip(shape).background(c.fill)
+            .then(c.wellEdge?.let { Modifier.border(1.dp, it, shape) } ?: Modifier),
         contentAlignment = Alignment.Center,
     ) { content() }
 }

@@ -1,5 +1,7 @@
 package io.github.king0james0.a0pocket.ui.theme
 
+import android.app.Activity
+import android.content.ContextWrapper
 import android.provider.Settings
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -8,11 +10,14 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 
 /**
  * The look James picked (plan DA8, item A4): Porcelain in light mode and Graphite in dark mode, ONE family.
@@ -48,6 +53,10 @@ data class PocketColors(
     val onAccent: Color,
     val goodFill: Color,
     val goodText: Color,
+    val danger: Color,
+    val warning: Color,
+    val textDisabled: Color,
+    val divider: Color,
 )
 
 private val Porcelain = PocketColors(
@@ -58,6 +67,7 @@ private val Porcelain = PocketColors(
     text = Color(0xFF17181C), textSecondary = Color(0xFF50545E),
     accent = Accent.Blue.light, onAccent = Color(0xFFFFFFFF),
     goodFill = Color(0xFFDDF2E6), goodText = Color(0xFF0B5A33),
+    danger = Color(0xFFA3231B), warning = Color(0xFF8A5000), textDisabled = Color(0xFF9A9DA4), divider = Color(0xFFE1DDD5),
 )
 
 private val Graphite = PocketColors(
@@ -68,6 +78,7 @@ private val Graphite = PocketColors(
     text = Color(0xFFF2F4F8), textSecondary = Color(0xFFA7AFBD),
     accent = Accent.Amber.dark, onAccent = Color(0xFF14100A),
     goodFill = Color(0xFF123524), goodText = Color(0xFF8FE7B5),
+    danger = Color(0xFFFF8A80), warning = Color(0xFFFFB547), textDisabled = Color(0xFF5E6470), divider = Color(0xFF2F343E),
 )
 
 fun pocketColors(dark: Boolean, accent: Accent?): PocketColors {
@@ -75,6 +86,13 @@ fun pocketColors(dark: Boolean, accent: Accent?): PocketColors {
     val a = accent ?: Accent.default(dark)
     return base.copy(accent = if (dark) a.dark else a.light)
 }
+
+/**
+ * The 1 dp edge of an icon well, or null for none. Graphite's fill is within 1.06:1 of its card, so the well takes
+ * the edge, as on the design canvas (board Graphite-Core: #262A32 with 1px #3D434F = edge). Porcelain's fill
+ * already stands apart (1.16:1 or more), and its canvas wells have no edge.
+ */
+val PocketColors.wellEdge: Color? get() = if (dark) edge else null
 
 /** Shapes and sizes, the same in both modes. */
 object PocketSize {
@@ -109,6 +127,13 @@ fun PocketTheme(accent: Accent? = null, dark: Boolean = isSystemInDarkTheme(), c
         lightColorScheme(primary = colors.accent, onPrimary = colors.onAccent, background = colors.background,
             onBackground = colors.text, surface = colors.cardTop, onSurface = colors.text,
             surfaceVariant = colors.fill, onSurfaceVariant = colors.textSecondary, outline = colors.edge)
+    }
+    val view = LocalView.current
+    if (!view.isInEditMode) SideEffect {
+        var ctx = view.context
+        while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
+        // Dark status bar icons on Porcelain, light ones on Graphite.
+        (ctx as? Activity)?.window?.let { WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = !dark }
     }
     CompositionLocalProvider(LocalPocket provides colors, LocalPocketMotion provides motion) {
         MaterialTheme(colorScheme = scheme, typography = PocketTypography, content = content)

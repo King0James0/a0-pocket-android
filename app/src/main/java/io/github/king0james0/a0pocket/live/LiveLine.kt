@@ -95,6 +95,12 @@ class LiveLine(
         current?.takeIf { _state.value == LineState.Live }?.emit("subscribe", subscription!!)
     }
 
+    /** The resume point moves with each `state` event, so a reconnect's `subscribe` asks only for what it missed. */
+    fun advance(logVersion: Int) {
+        val s = subscription ?: return
+        subscription = JsonObject(s + ("from_version" to kotlinx.serialization.json.JsonPrimitive(logVersion)))
+    }
+
     fun stop() {
         line?.cancel()
         line = null

@@ -100,3 +100,40 @@ data class PocketDeleted(val ok: Boolean, val deleted: Int)
 
 @Serializable
 data class PocketTz(val ok: Boolean, val tz: String)
+
+@Serializable
+data class PocketChat(
+    val id: String,
+    val name: String = "",
+    @SerialName("created_at") val createdAt: String = "",
+    @SerialName("last_message") val lastMessage: String = "",
+    val running: Boolean = false,
+    val paused: Boolean = false,
+    @SerialName("log_guid") val logGuid: String = "",
+    @SerialName("log_version") val logVersion: Int = 0,
+    @SerialName("made_by_phone") val madeByPhone: Boolean = false,
+)
+
+@Serializable
+data class PocketChats(val ok: Boolean, val chats: List<PocketChat>)
+
+@Serializable
+data class PocketChatOne(val ok: Boolean, val chat: PocketChat)
+
+@Serializable
+data class PocketChatId(val ok: Boolean, @SerialName("context_id") val contextId: String)
+
+@Serializable
+data class PocketPaused(val ok: Boolean, @SerialName("context_id") val contextId: String, val paused: Boolean)
+
+@Serializable
+data class PocketStopped(val ok: Boolean, @SerialName("context_id") val contextId: String, val stopped: Boolean)
+
+@Serializable
+data class PocketUploaded(
+    val ok: Boolean,
+    @SerialName("context_id") val contextId: String,
+    val name: String,
+    val size: Long,
+    val sha256: String,
+)

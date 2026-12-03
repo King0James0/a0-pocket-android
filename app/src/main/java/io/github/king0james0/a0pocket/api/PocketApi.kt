@@ -1,17 +1,23 @@
 package io.github.king0james0.a0pocket.api
 
 import io.github.king0james0.a0pocket.api.models.PocketChanged
+import io.github.king0james0.a0pocket.api.models.PocketChatId
+import io.github.king0james0.a0pocket.api.models.PocketChatOne
+import io.github.king0james0.a0pocket.api.models.PocketChats
 import io.github.king0james0.a0pocket.api.models.PocketDeleted
 import io.github.king0james0.a0pocket.api.models.PocketErrorAnswer
 import io.github.king0james0.a0pocket.api.models.PocketHealth
 import io.github.king0james0.a0pocket.api.models.PocketHistory
 import io.github.king0james0.a0pocket.api.models.PocketInboxPage
 import io.github.king0james0.a0pocket.api.models.PocketPaired
+import io.github.king0james0.a0pocket.api.models.PocketPaused
 import io.github.king0james0.a0pocket.api.models.PocketSent
 import io.github.king0james0.a0pocket.api.models.PocketSession
+import io.github.king0james0.a0pocket.api.models.PocketStopped
 import io.github.king0james0.a0pocket.api.models.PocketTz
 import io.github.king0james0.a0pocket.api.models.PocketUnpaired
 import io.github.king0james0.a0pocket.api.models.PocketUnread
+import io.github.king0james0.a0pocket.api.models.PocketUploaded
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
@@ -24,6 +30,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
 import java.net.URLEncoder
 
 /** A refused or failed call: the server's code and sentence, or `http_<status>` for a non-JSON answer. */
@@ -48,6 +55,7 @@ class PocketApi(
         const val PREFIX = "/api/plugins/a0_pocket/v1/"
         val json = Json { ignoreUnknownKeys = true }
         private val JSON_TYPE = "application/json".toMediaType()
+        private val OCTETS = "application/octet-stream".toMediaType()
     }
 
     suspend fun health() = get("health", PocketHealth.serializer(), keyed = false)
@@ -62,13 +70,47 @@ class PocketApi(
 
     suspend fun clientInfo(tz: String) = post("client_info", buildJsonObject { put("tz", tz) }, PocketTz.serializer())
 
-    suspend fun chatHistory(contextId: String, limit: Int = 50) =
-        get("chat_history?context_id=${enc(contextId)}&limit=$limit", PocketHistory.serializer())
+    suspend fun chatsList() = get("chats_list", PocketChats.serializer())
 
-    suspend fun chatSend(contextId: String?, text: String) = post("chat_send", buildJsonObject {
+    suspend fun chatCreate() = post("chat_create", JsonObject(emptyMap()), PocketChatOne.serializer())
+
+    suspend fun chatDelete(contextId: String) =
+        post("chat_delete", buildJsonObject { put("context_id", contextId) }, PocketChatId.serializer())
+
+    suspend fun chatHistory(contextId: String, limit: Int = 50, beforeNo: Int? = null) =
+        get("chat_history?context_id=${enc(contextId)}&limit=$limit" + (beforeNo?.let { "&before_no=$it" } ?: ""),
+            PocketHistory.serializer())
+
+    suspend fun chatSend(contextId: String?, text: String, attachments: List<String> = emptyList()) =
+        post("chat_send", sendBody(contextId, text, attachments), PocketSent.serializer())
+
+    /** Steer: the text joins the running turn (CONTRACT `chat_intervene`). */
+    suspend fun chatIntervene(contextId: String, text: String, attachments: List<String> = emptyList()) =
+        post("chat_intervene", sendBody(contextId, text, attachments), PocketSent.serializer())
+
+    suspend fun chatPause(contextId: String, paused: Boolean) = post("chat_pause", buildJsonObject {
+        put("context_id", contextId); put("paused", paused)
+    }, PocketPaused.serializer())
+
+    suspend fun chatStop(contextId: String) =
+        post("chat_stop", buildJsonObject { put("context_id", contextId) }, PocketStopped.serializer())
+
+    /** The file's bytes with a Content-Length (a chunked body is 411); at most 25 MB (413). */
+    suspend fun attachmentUpload(contextId: String, filename: String, bytes: ByteArray) = call(
+        request("attachment_upload?context_id=${enc(contextId)}&filename=${enc(filename)}", keyed = true)
+            .post(bytes.toRequestBody(OCTETS)).build(),
+        PocketUploaded.serializer(),
+    )
+
+    /** A keyed GET of one attachment: the caller reads the body (a picture, audio, a file). */
+    fun attachmentRequest(contextId: String, name: String): Request =
+        request("attachment_get?context_id=${enc(contextId)}&name=${enc(name)}", keyed = true).get().build()
+
+    private fun sendBody(contextId: String?, text: String, attachments: List<String>) = buildJsonObject {
         if (contextId != null) put("context_id", contextId)
         put("text", text)
-    }, PocketSent.serializer())
+        if (attachments.isNotEmpty()) putJsonArray("attachments") { attachments.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
+    }
 
     suspend fun inboxList(limit: Int = 50, beforeId: Long? = null) =
         get("inbox_list?limit=$limit" + (beforeId?.let { "&before_id=$it" } ?: ""), PocketInboxPage.serializer())
@@ -103,8 +145,14 @@ class PocketApi(
     private suspend fun <T> post(name: String, body: JsonObject, s: KSerializer<T>, keyed: Boolean = true): T =
         call(request(name, keyed).post(body.toString().toRequestBody(JSON_TYPE)).build(), s)
 
+    /** A lost network is a PocketApiException too (`no_connection`), so every caller's one catch covers it. */
     private suspend fun <T> call(req: Request, s: KSerializer<T>): T = withContext(Dispatchers.IO) {
-        http.newCall(req).execute().use { r ->
+        val response = try {
+            http.newCall(req).execute()
+        } catch (e: IOException) {
+            throw PocketApiException(0, "no_connection", "The server cannot be reached. Check the network.")
+        }
+        response.use { r ->
             val text = r.body?.string().orEmpty()
             if (r.code == 200) {
                 json.decodeFromString(s, text)

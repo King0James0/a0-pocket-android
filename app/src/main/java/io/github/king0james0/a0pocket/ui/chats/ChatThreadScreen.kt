@@ -1,0 +1,172 @@
+package io.github.king0james0.a0pocket.ui.chats
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Pause
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.king0james0.a0pocket.chats.Bubble
+import io.github.king0james0.a0pocket.chats.ChatsHub
+import io.github.king0james0.a0pocket.chats.Queued
+import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
+import io.github.king0james0.a0pocket.ui.components.PocketButton
+import io.github.king0james0.a0pocket.ui.theme.LocalPocket
+import io.github.king0james0.a0pocket.ui.theme.PocketSize
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+/** One row of the message list: a day line, a message, a queued message, or the agent's working row. */
+sealed interface Row_ {
+    data class Day(val label: String) : Row_
+    data class Message(val bubble: Bubble) : Row_
+    data class Waiting(val queued: Queued) : Row_
+    data class Working(val headings: List<String>) : Row_
+}
+
+/** Day lines between messages of different days (in the phone's zone); the working row LAST, IN the list (B20). */
+fun rowsOf(messages: List<Bubble>, queue: List<Queued>, running: Boolean, activity: List<String>,
+           zone: ZoneId = ZoneId.systemDefault(), today: LocalDate = LocalDate.now(zone)): List<Row_> {
+    val out = mutableListOf<Row_>()
+    var day: LocalDate? = null
+    for (m in messages) {
+        val d = Instant.ofEpochMilli((m.timestamp * 1000).toLong()).atZone(zone).toLocalDate()
+        if (d != day) {
+            out += Row_.Day(dayLabel(d, today))
+            day = d
+        }
+        out += Row_.Message(m)
+    }
+    if (running) out += Row_.Working(activity)
+    queue.forEach { out += Row_.Waiting(it) }
+    return out
+}
+
+fun dayLabel(d: LocalDate, today: LocalDate): String = when (d) {
+    today -> "Today"
+    today.minusDays(1) -> "Yesterday"
+    else -> d.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+}
+
+/** A chat on the new contract (A5). [contextId] is null for a New chat that has no server chat yet (B22). */
+@Composable
+fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCreated: (String) -> Unit) {
+    val c = LocalPocket.current
+    val scope = rememberCoroutineScope()
+    if (contextId == null) {
+        A0PocketScaffold(title = "New chat", onMenu = onMenu) { pad ->
+            Column(Modifier.fillMaxSize().padding(pad)) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("Type a message to start this chat.", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge)
+                }
+                val failed by ChatsHub.error.collectAsStateWithLifecycle()          // B9: a failed create says so
+                failed?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
+                Composer(contextId = null, running = false, paused = false, onSend = { text, files, context ->
+                    ChatsHub.firstSend(context, text, files)?.let { onCreated(it); true } ?: false
+                }, onSteer = null)
+            }
+        }
+        return
+    }
+    val view by ChatsHub.store.view(contextId).collectAsStateWithLifecycle()
+    LaunchedEffect(contextId) { ChatsHub.store.open(contextId) }
+    val rows = rowsOf(view.messages, view.queue, view.running, view.activity)
+    val list = rememberLazyListState()
+    LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.lastIndex) }
+
+    A0PocketScaffold(title = title, onMenu = onMenu, actions = {
+        if (view.running || view.paused) {
+            IconButton(onClick = { scope.launch { ChatsHub.store.pause(contextId, !view.paused) } }) {
+                Icon(if (view.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                    contentDescription = if (view.paused) "Go on" else "Pause", tint = c.accent)
+            }
+            IconButton(onClick = { scope.launch { ChatsHub.store.stop(contextId) } }) {
+                Icon(Icons.Outlined.Stop, contentDescription = "Stop", tint = c.danger)
+            }
+        }
+    }) { pad ->
+        Column(Modifier.fillMaxSize().padding(pad)) {
+            if (view.gone) {
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("This chat is no longer on the server.", color = c.textSecondary)
+                }
+                return@Column
+            }
+            // ONE selection area for the whole list: a tap anywhere clears a selection (B13).
+            SelectionContainer(Modifier.weight(1f)) {
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(PocketSize.gap),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(PocketSize.gutter)) {
+                    if (view.olderAvailable) item {
+                        DisableSelection {
+                            PocketButton("Show older", { scope.launch { ChatsHub.store.older(contextId) } }, quiet = true)
+                        }
+                    }
+                    items(rows, key = ::rowKey) { r ->
+                        when (r) {
+                            is Row_.Day -> DisableSelection { DayLine(r.label) }
+                            is Row_.Message -> MessageBubble(contextId, r.bubble)
+                            is Row_.Waiting -> DisableSelection {
+                                QueuedBubble(r.queued, view.paused, onRemove = { ChatsHub.store.unqueue(contextId, r.queued.key) })
+                            }
+                            is Row_.Working -> DisableSelection { WorkingRow(r.headings, view.paused) }
+                        }
+                    }
+                }
+            }
+            view.error?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
+            Composer(contextId = contextId, running = view.running, paused = view.paused,
+                onSend = { text, files, context ->
+                    runCatching { ChatsHub.upload(context, contextId, files) }
+                        .onFailure { ChatsHub.store.note(contextId, "Not sent: ${it.message}") }
+                        .map { ChatsHub.store.send(contextId, text, it) }.isSuccess
+                },
+                onSteer = { text, files, context ->
+                    runCatching { ChatsHub.upload(context, contextId, files) }
+                        .onFailure { ChatsHub.store.note(contextId, "Not sent: ${it.message}") }
+                        .map { ChatsHub.store.steer(contextId, text, it) }.getOrDefault(false)
+                })
+        }
+    }
+}
+
+private fun rowKey(r: Row_): String = when (r) {
+    is Row_.Day -> "d:${r.label}"
+    is Row_.Message -> "m:${r.bubble.no}"
+    is Row_.Waiting -> "q:${r.queued.key}"
+    is Row_.Working -> "w"
+}
+
+@Composable
+private fun DayLine(label: String) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = LocalPocket.current.textSecondary)
+    }
+}

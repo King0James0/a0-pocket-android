@@ -3,42 +3,46 @@ package io.github.king0james0.a0pocket.ui.theme
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 
+/**
+ * Stage 9 (A4b): the old names, read from the ONE design system (PocketTheme). Every screen keeps its
+ * names and gets Porcelain or Graphite with the picked accent; no screen types a colour.
+ */
 object A0PocketColors {
-    val Background = Color(0xFF1B120C)
-    val Surface = Color(0xFF1F1812)
-    val SurfaceVariant = Color(0xFF281E14)
-    val CardBorder = Color(0xFF3A2E1E)
-    val Divider = Color(0xFF2F241A)
+    val Background: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.background
+    val Surface: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.cardTop
+    val SurfaceVariant: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.fill
+    val CardBorder: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.edge
+    val Divider: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.divider
 
-    val Primary = Color(0xFFFB8C00)
-    val OnPrimary = Color(0xFF000000)
+    val Primary: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.accent
+    val OnPrimary: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.onAccent
 
-    val Accent = Color(0xFFFFD54F)
-    val Warning = Color(0xFFFFB74D)
-    val Error = Color(0xFFFF5252)
-    val Success = Color(0xFF69F0AE)
+    val Accent: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.accent
+    val Warning: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.warning
+    val Error: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.danger
+    val Success: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.goodText
 
-    val TextPrimary = Color(0xFFE6E8EB)
-    val TextSecondary = Color(0xFF8A929C)
-    val TextDisabled = Color(0xFF565C65)
+    val TextPrimary: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.text
+    val TextSecondary: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.textSecondary
+    val TextDisabled: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.textDisabled
 
-    // File-type badge palette — the document chips A0-produced files render as
-    // in chat. Page/fold are the light "paper"; the rest are the per-type
-    // banner colors. Semantic, not part of the Material surface ramp.
+    // File-type chips: one set for both modes, each darkened just enough for white text at 4.6:1 (J34b,
+    // measured with the WCAG formula; Code, Audio, Video and Generic already passed). Page/fold are the paper.
     val BadgePage = Color(0xFFECEDEF)
     val BadgePageFold = Color(0xFFC7CACE)
-    val BadgePdf = Color(0xFFE2574C)
-    val BadgeDoc = Color(0xFF2B7CD3)
-    val BadgeSheet = Color(0xFF1E8E45)
-    val BadgeSlides = Color(0xFFD2602A)
-    val BadgeText = Color(0xFF6B7785)
+    val BadgePdf = Color(0xFFDC3427)
+    val BadgeDoc = Color(0xFF2976C8)
+    val BadgeSheet = Color(0xFF1C8641)
+    val BadgeSlides = Color(0xFFBD5626)
+    val BadgeText = Color(0xFF6A7684)
     val BadgeCode = Color(0xFF8E5BD0)
-    val BadgeImage = Color(0xFF3DA8A0)
+    val BadgeImage = Color(0xFF2F817B)
     val BadgeAudio = Color(0xFFC0497B)
     val BadgeVideo = Color(0xFF4257B2)
-    val BadgeArchive = Color(0xFFB08436)
+    val BadgeArchive = Color(0xFF936E2D)
     val BadgeGeneric = Color(0xFF7A6A55)
 }
 

@@ -34,12 +34,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import io.github.king0james0.a0pocket.chat.ChatRepository
+import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.notifications.NotificationsRepository
 import io.github.king0james0.a0pocket.ui.chat.ChatDrawerContent
 import io.github.king0james0.a0pocket.ui.chat.ChatHistoryScreen
-import io.github.king0james0.a0pocket.ui.chat.ChatScreen
+import io.github.king0james0.a0pocket.ui.chats.ChatThreadScreen
 import io.github.king0james0.a0pocket.ui.notifications.NotificationsDialog
 import io.github.king0james0.a0pocket.ui.status.StatusScreen
 import io.github.king0james0.a0pocket.ui.tasks.TaskComposerScreen
@@ -108,17 +108,18 @@ fun MainScaffold() {
 
     // Drawer state from the data-layer singletons; no VM plumbing at this
     // level.
-    val repo = remember { ChatRepository.get(context.applicationContext) }
-    val contexts by repo.remoteContexts.collectAsStateWithLifecycle()
+    // A5: the chat list and every chat's state come from the new contract (chats/ChatsHub).
+    val chats by ChatsHub.chats.collectAsStateWithLifecycle()
+    val contexts = remember(chats) { ChatsHub.drawerRows(chats) }
     val activeContextId by ConfigManager.activeChatContextFlow.collectAsStateWithLifecycle()
-    val streamingFlow = remember(activeContextId) { repo.streaming(activeContextId) }
-    val streaming by streamingFlow.collectAsStateWithLifecycle(initialValue = false)
+    val openView = remember(activeContextId) { ChatsHub.store.view(activeContextId.ifBlank { "-" }) }
+    val streaming = openView.collectAsStateWithLifecycle().value.running
 
     // Refresh contexts whenever the drawer opens so A0's auto-rename of new
     // chats (which runs in an async background task during the first turn)
     // is visible next time the user looks at the list.
     LaunchedEffect(drawerOpen) {
-        if (drawerOpen) repo.refreshContexts()
+        if (drawerOpen) ChatsHub.refresh()
     }
 
     // Also refresh right after a reply lands, since A0 finishes the rename
@@ -126,7 +127,7 @@ fun MainScaffold() {
     LaunchedEffect(streaming) {
         if (!streaming) {
             kotlinx.coroutines.delay(1500)
-            repo.refreshContexts()
+            ChatsHub.refresh()
         }
     }
 
@@ -137,7 +138,7 @@ fun MainScaffold() {
     }
     val createChat: () -> Unit = {
         // Lazy creation: enter compose mode against a blank context. The
-        // server context is created on the first send (ChatViewModel.send),
+        // server context is created on the first send (ChatsHub.firstSend),
         // so opening New chat and backing out leaves no empty phantom behind.
         ConfigManager.activeChatContext = ""
         ConfigManager.composingNewChat = true
@@ -146,14 +147,9 @@ fun MainScaffold() {
     val deleteChat: (String) -> Unit = { id ->
         scope.launch {
             val wasActive = id == activeContextId
-            repo.deleteContext(id).onSuccess {
-                ConfigManager.clearDraft(id)
-                if (wasActive) {
-                    // Fall back to whichever chat is now first in the list,
-                    // or to blank (empty state) when nothing is left.
-                    val fallback = repo.remoteContexts.value.firstOrNull()?.id ?: ""
-                    ConfigManager.activeChatContext = fallback
-                }
+            if (ChatsHub.delete(id) && wasActive) {
+                // Fall back to whichever chat is now first in the list, or to a New chat when none is left.
+                ConfigManager.activeChatContext = ChatsHub.chats.value.firstOrNull()?.id ?: ""
             }
         }
     }
@@ -178,7 +174,16 @@ fun MainScaffold() {
             ) {
                 NavHost(navController = navController, startDestination = ROUTE_CHAT) {
                     composable(ROUTE_CHAT) {
-                        ChatScreen(onMenu = { drawerOpen = true })
+                        // B14 + B22: a blank id is a New chat; nothing exists on the server until its first send.
+                        ChatThreadScreen(
+                            contextId = activeContextId.ifBlank { null },
+                            title = chats.firstOrNull { it.id == activeContextId }?.name?.ifBlank { null } ?: "Chat",
+                            onMenu = { drawerOpen = true },
+                            onCreated = { id ->
+                                ConfigManager.activeChatContext = id
+                                ConfigManager.composingNewChat = false
+                            },
+                        )
                     }
                     composable(ROUTE_CHATS) {
                         ChatHistoryScreen(
@@ -189,7 +194,7 @@ fun MainScaffold() {
                             onDelete = deleteChat,
                             onNewChat = createChat,
                             onClose = { navigate(ROUTE_CHAT) },
-                            onRefresh = { scope.launch { repo.refreshContexts() } },
+                            onRefresh = { scope.launch { ChatsHub.refresh() } },
                         )
                     }
                     composable("tasks") {
@@ -230,7 +235,7 @@ fun MainScaffold() {
                 onOpenTerminal = { navigate("terminal") },
                 onOpenStatus = { navigate("status") },
                 onSelectChat = openChat,
-                onRefresh = { scope.launch { repo.refreshContexts() } }
+                onRefresh = { scope.launch { ChatsHub.refresh() } }
             )
         }
     }

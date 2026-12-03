@@ -398,6 +398,8 @@ private fun openUrl(context: android.content.Context, url: String) {
 
 private val URL_REGEX = Regex("""https?://[^\s<>"']+""")
 
+@androidx.compose.runtime.Composable
+@androidx.compose.runtime.ReadOnlyComposable
 private fun colorForType(type: String, source: String): androidx.compose.ui.graphics.Color = when {
     type.equals("error", true) -> A0PocketColors.Error
     type.equals("warning", true) -> A0PocketColors.Primary

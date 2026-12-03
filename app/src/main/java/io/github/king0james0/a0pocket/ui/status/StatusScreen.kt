@@ -449,6 +449,8 @@ private fun Pulse(color: androidx.compose.ui.graphics.Color, pulsing: Boolean) {
     }
 }
 
+@androidx.compose.runtime.Composable
+@androidx.compose.runtime.ReadOnlyComposable
 private fun stateColor(state: ConnectionState) = when (state) {
     ConnectionState.CONNECTED -> A0PocketColors.Success
     ConnectionState.RECONNECTING -> A0PocketColors.Warning
