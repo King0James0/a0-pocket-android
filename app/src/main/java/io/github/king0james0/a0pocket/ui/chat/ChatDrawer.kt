@@ -23,7 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -94,7 +94,7 @@ fun ChatDrawerContent(
         DrawerNavItem(icon = Icons.AutoMirrored.Outlined.Chat, label = "Chats", onClick = onOpenChats)
         DrawerNavItem(icon = Icons.AutoMirrored.Outlined.Assignment, label = "Tasks", onClick = onOpenTasks)
         DrawerNavItem(icon = Icons.Outlined.Terminal, label = "Terminal", onClick = onOpenTerminal)
-        DrawerNavItem(icon = Icons.Outlined.MonitorHeart, label = "Status", onClick = onOpenStatus)
+        DrawerNavItem(icon = Icons.Outlined.Settings, label = "Settings", onClick = onOpenStatus)
 
         Box(
             modifier = Modifier

@@ -19,11 +19,12 @@ object PocketServer {
 /** The app's one live line and what-is-new list. The Application drives it from the process lifecycle. */
 object Live {
     private val http = OkHttpClient()
-    val inbox = InboxRepository()
+    private val api: () -> PocketApi? = { PocketServer.url?.let { u -> PocketApi(u, { PocketServer.key }, http) } }
+    val inbox = InboxRepository(api)
 
     val line = LiveLine(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-        api = { PocketServer.url?.let { u -> PocketApi(u, { PocketServer.key }, http) } },
+        api = api,
         key = { PocketServer.key },
         inbox = inbox,
         socket = { listener ->

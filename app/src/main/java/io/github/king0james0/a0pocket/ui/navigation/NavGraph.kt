@@ -39,7 +39,9 @@ fun A0PocketNavHost() {
             })
         }
         composable(ROUTE_MAIN) {
-            MainScaffold()
+            MainScaffold(onForgotten = {
+                navController.navigate(ROUTE_WELCOME) { popUpTo(ROUTE_MAIN) { inclusive = true } }
+            })
         }
     }
 }

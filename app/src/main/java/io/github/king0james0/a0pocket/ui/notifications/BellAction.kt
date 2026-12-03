@@ -22,28 +22,29 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.king0james0.a0pocket.notifications.NotificationsRepository
+import io.github.king0james0.a0pocket.inbox.WhatsNewText
+import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
 
 /**
  * Bell icon with an unread badge. Drop into a TopAppBar's `actions` slot.
- * Reads `NotificationsRepository.unreadCount`; tapping opens the global
- * overlay state, which MainScaffold renders as the notifications dialog.
+ * Reads the what-is-new list's unread count (Live.inbox); tapping opens the
+ * list, which MainScaffold renders as the what-is-new dialog.
  */
 @Composable
 fun BellAction() {
-    val unread by NotificationsRepository.unreadCount.collectAsStateWithLifecycle()
+    val unread by Live.inbox.unread.collectAsStateWithLifecycle()
 
     Box(modifier = Modifier.padding(end = 4.dp)) {
-        IconButton(onClick = { NotificationsRepository.openOverlay() }) {
+        IconButton(onClick = { Live.inbox.show() }) {
             Icon(
                 imageVector = Icons.Outlined.Notifications,
-                contentDescription = "Notifications",
+                contentDescription = WhatsNewText.badge(unread)?.let { "What is new, $it unread" } ?: "What is new",
                 tint = A0PocketColors.TextPrimary
             )
         }
-        if (unread > 0) {
-            val label = if (unread > 99) "99+" else unread.toString()
+        val label = WhatsNewText.badge(unread)
+        if (label != null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)

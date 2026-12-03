@@ -194,8 +194,9 @@ private fun CenteredText(text: String) {
     }
 }
 
+/** The SSH host, user and port; also on the settings screen (A9: the terminal's host). */
 @Composable
-private fun TargetCard(onSave: (String, String, String) -> Boolean) {
+internal fun TargetCard(onSave: (String, String, String) -> Boolean) {
     val saved = remember { ConfigManager.sshTarget }
     var host by remember { mutableStateOf(saved?.host ?: "") }
     var user by remember { mutableStateOf(saved?.user ?: "") }
@@ -203,6 +204,8 @@ private fun TargetCard(onSave: (String, String, String) -> Boolean) {
     var problem by remember { mutableStateOf<String?>(null) }
     PocketCard(modifier = Modifier.fillMaxWidth()) {
         Text("SSH server", color = A0PocketColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text("The terminal opens a shell on this computer. It can be any computer you reach with SSH.",
+            color = A0PocketColors.TextSecondary, fontSize = 12.sp)
         Spacer(Modifier.height(8.dp))
         TargetField("Host name or address", host, KeyboardType.Uri) { host = it }
         TargetField("User", user, KeyboardType.Ascii) { user = it }

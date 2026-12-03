@@ -22,6 +22,7 @@ object ConfigManager {
     private const val K_SSH_HOST = "ssh_host"
     private const val K_SSH_USER = "ssh_user"
     private const val K_SSH_PORT = "ssh_port"
+    private const val K_THEME_MODE = "theme_mode"
 
     private const val DEFAULT_API_BASE = "/mobile"
     private const val DEFAULT_PORT = 443
@@ -100,6 +101,30 @@ object ConfigManager {
         _demoMode.value = prefs.getBoolean(K_DEMO_MODE, false)
         _userAvatarPath.value = prefs.getString(K_USER_AVATAR_PATH, null)
         _autoStartOnBoot.value = prefs.getBoolean(K_AUTO_START_ON_BOOT, false)
+        _themeMode.value = ThemeMode.of(prefs.getString(K_THEME_MODE, null))
+    }
+
+    /** Light, dark, or as the phone (A9). An unknown stored value reads as SYSTEM, so it cannot lock anyone out. */
+    enum class ThemeMode {
+        SYSTEM, LIGHT, DARK;
+        companion object { fun of(s: String?) = entries.firstOrNull { it.name == s } ?: SYSTEM }
+    }
+
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    val themeModeFlow: StateFlow<ThemeMode> = _themeMode
+    var themeMode: ThemeMode
+        get() = _themeMode.value
+        set(value) {
+            prefs.edit().putString(K_THEME_MODE, value.name).apply()
+            _themeMode.value = value
+        }
+
+    /** "Forget this server" (A9): this phone's pairing is removed here. The SSH target, look and profile stay. */
+    fun forgetServer() {
+        prefs.edit().remove(K_A0_HOST).remove(K_CLIENT_ID).remove(K_ACTIVE_CHAT_CONTEXT).apply()
+        _a0Host.value = null
+        _clientId.value = null
+        _activeChatContext.value = DEFAULT_CHAT_CONTEXT
     }
 
     /** The terminal's SSH host, user and port (A7). Null until the user sets all three. */

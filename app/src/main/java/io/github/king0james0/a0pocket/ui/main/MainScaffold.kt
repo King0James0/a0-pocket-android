@@ -36,13 +36,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
-import io.github.king0james0.a0pocket.notifications.NotificationsRepository
+import io.github.king0james0.a0pocket.inbox.WhatsNewText
+import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.ui.chat.ChatDrawerContent
 import io.github.king0james0.a0pocket.ui.chat.ChatHistoryScreen
 import io.github.king0james0.a0pocket.ui.chats.ChatThreadScreen
 import io.github.king0james0.a0pocket.ui.tasks.TaskDetailScreen
-import io.github.king0james0.a0pocket.ui.notifications.NotificationsDialog
-import io.github.king0james0.a0pocket.ui.status.StatusScreen
+import io.github.king0james0.a0pocket.ui.notifications.WhatsNewDialog
+import io.github.king0james0.a0pocket.ui.settings.SettingsScreen
 import io.github.king0james0.a0pocket.ui.tasks.TaskComposerScreen
 import io.github.king0james0.a0pocket.ui.tasks.TasksScreen
 import io.github.king0james0.a0pocket.ui.terminal.TerminalScreen
@@ -56,17 +57,13 @@ private const val ROUTE_CHATS = "chats"
 private val DEEP_LINK_ROUTES = setOf(ROUTE_CHAT, "tasks", "terminal", "status")
 
 @Composable
-fun MainScaffold() {
+fun MainScaffold(onForgotten: () -> Unit = {}) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        // Initial bell-state hydration (the old routes, until A8 moves the bell to the what-is-new list).
-        NotificationsRepository.refresh()
-    }
+    // The bell's count comes from the what-is-new list, which Live.line reads on every open (A2, A8).
 
     // Custom drawer state. Plain boolean — drawer opens only via the
     // hamburger callback (programmatic), closes on scrim tap / back
@@ -102,7 +99,7 @@ fun MainScaffold() {
     val pendingBell by ConfigManager.pendingShowNotificationsFlow.collectAsStateWithLifecycle()
     LaunchedEffect(pendingBell) {
         if (pendingBell) {
-            NotificationsRepository.openOverlay()
+            Live.inbox.show()
             ConfigManager.pendingShowNotifications = false
         }
     }
@@ -135,6 +132,7 @@ fun MainScaffold() {
     // Shared chat actions used by both the drawer and the history screen.
     val openChat: (String) -> Unit = { id ->
         ConfigManager.activeChatContext = id
+        scope.launch { Live.inbox.markChatRead(id) }          // CONTRACT inbox_mark_read context_id
         navigate(ROUTE_CHAT)
     }
     val createChat: () -> Unit = {
@@ -215,7 +213,7 @@ fun MainScaffold() {
                         )
                     }
                     composable("terminal") { TerminalScreen(onMenu = { drawerOpen = true }) }
-                    composable("status") { StatusScreen(onMenu = { drawerOpen = true }) }
+                    composable("status") { SettingsScreen(onMenu = { drawerOpen = true }, onForgotten = onForgotten) }
                 }
             }
         }
@@ -223,9 +221,15 @@ fun MainScaffold() {
         // Global notifications dialog. Lives at MainScaffold level so it's
         // shared across all screens and can be opened from a notification
         // tap (deep-link path) the same way as a bell-icon tap.
-        val bellOpen by NotificationsRepository.overlayOpen.collectAsStateWithLifecycle()
+        val bellOpen by Live.inbox.open.collectAsStateWithLifecycle()
         if (bellOpen) {
-            NotificationsDialog(onDismiss = { NotificationsRepository.closeOverlay() })
+            WhatsNewDialog(onDismiss = { Live.inbox.hide() }, onOpen = { target ->
+                when (target) {
+                    is WhatsNewText.Target.Chat -> openChat(target.contextId)
+                    is WhatsNewText.Target.Task -> navController.navigate("tasks/one/${target.uuid}")
+                    WhatsNewText.Target.Nothing -> Unit
+                }
+            })
         }
 
         // Custom drawer overlay. Animates in/out; tapping the scrim closes.
