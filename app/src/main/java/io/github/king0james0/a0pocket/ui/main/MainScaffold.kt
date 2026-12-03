@@ -1,0 +1,296 @@
+package io.github.king0james0.a0pocket.ui.main
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import io.github.king0james0.a0pocket.chat.ChatRepository
+import io.github.king0james0.a0pocket.config.ConfigManager
+import io.github.king0james0.a0pocket.notifications.NotificationsRepository
+import io.github.king0james0.a0pocket.service.A0PocketService
+import io.github.king0james0.a0pocket.ui.chat.ChatDrawerContent
+import io.github.king0james0.a0pocket.ui.chat.ChatHistoryScreen
+import io.github.king0james0.a0pocket.ui.chat.ChatScreen
+import io.github.king0james0.a0pocket.ui.notifications.NotificationsDialog
+import io.github.king0james0.a0pocket.ui.status.StatusScreen
+import io.github.king0james0.a0pocket.ui.tasks.TaskComposerScreen
+import io.github.king0james0.a0pocket.ui.tasks.TasksScreen
+import io.github.king0james0.a0pocket.ui.terminal.TerminalScreen
+import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
+import kotlinx.coroutines.launch
+
+private const val ROUTE_CHAT = "chat"
+private const val ROUTE_CHATS = "chats"
+
+// Routes a notification deep-link is allowed to target.
+private val DEEP_LINK_ROUTES = setOf(ROUTE_CHAT, "tasks", "terminal", "status")
+
+@Composable
+fun MainScaffold() {
+    val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        A0PocketService.start(context)
+        // Initial bell-state hydration. Subsequent updates flow through the
+        // service's push poller (which calls NotificationsRepository.onPushArrived)
+        // and through the modal's own on-attach refresh.
+        NotificationsRepository.refresh()
+    }
+
+    // Custom drawer state. Plain boolean — drawer opens only via the
+    // hamburger callback (programmatic), closes on scrim tap / back
+    // gesture / row select / nav. No gesture-based open at all, so no
+    // gesture competition with row buttons.
+    var drawerOpen by remember { mutableStateOf(false) }
+
+    // Single navigation helper shared by the drawer entries and the chat
+    // history screen. Closes the drawer, then navigates single-top so re-
+    // selecting the current destination is a no-op.
+    val navigate: (String) -> Unit = { route ->
+        drawerOpen = false
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    // Notification-tap deep link: navigate to the pending route, then clear
+    // the pending value so re-composition doesn't loop.
+    val pendingTab by ConfigManager.pendingInitialTabFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingTab) {
+        val target = pendingTab ?: return@LaunchedEffect
+        if (target in DEEP_LINK_ROUTES && currentRoute != target) {
+            navigate(target)
+        }
+        ConfigManager.pendingInitialTab = null
+    }
+
+    // Notification-tap → open the bell modal. Driven by an intent extra
+    // set in A0PocketService.firePushNotification for webui_bell rows.
+    val pendingBell by ConfigManager.pendingShowNotificationsFlow.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingBell) {
+        if (pendingBell) {
+            NotificationsRepository.openOverlay()
+            ConfigManager.pendingShowNotifications = false
+        }
+    }
+
+    // Drawer state from the data-layer singletons; no VM plumbing at this
+    // level.
+    val repo = remember { ChatRepository.get(context.applicationContext) }
+    val contexts by repo.remoteContexts.collectAsStateWithLifecycle()
+    val activeContextId by ConfigManager.activeChatContextFlow.collectAsStateWithLifecycle()
+    val streamingFlow = remember(activeContextId) { repo.streaming(activeContextId) }
+    val streaming by streamingFlow.collectAsStateWithLifecycle(initialValue = false)
+
+    // Refresh contexts whenever the drawer opens so A0's auto-rename of new
+    // chats (which runs in an async background task during the first turn)
+    // is visible next time the user looks at the list.
+    LaunchedEffect(drawerOpen) {
+        if (drawerOpen) repo.refreshContexts()
+    }
+
+    // Also refresh right after a reply lands, since A0 finishes the rename
+    // around the same time.
+    LaunchedEffect(streaming) {
+        if (!streaming) {
+            kotlinx.coroutines.delay(1500)
+            repo.refreshContexts()
+        }
+    }
+
+    // Shared chat actions used by both the drawer and the history screen.
+    val openChat: (String) -> Unit = { id ->
+        ConfigManager.activeChatContext = id
+        navigate(ROUTE_CHAT)
+    }
+    val createChat: () -> Unit = {
+        // Lazy creation: enter compose mode against a blank context. The
+        // server context is created on the first send (ChatViewModel.send),
+        // so opening New chat and backing out leaves no empty phantom behind.
+        ConfigManager.activeChatContext = ""
+        ConfigManager.composingNewChat = true
+        navigate(ROUTE_CHAT)
+    }
+    val deleteChat: (String) -> Unit = { id ->
+        scope.launch {
+            val wasActive = id == activeContextId
+            repo.deleteContext(id).onSuccess {
+                ConfigManager.clearDraft(id)
+                if (wasActive) {
+                    // Fall back to whichever chat is now first in the list,
+                    // or to blank (empty state) when nothing is left.
+                    val fallback = repo.remoteContexts.value.firstOrNull()?.id ?: ""
+                    ConfigManager.activeChatContext = fallback
+                }
+            }
+        }
+    }
+
+    // System back gesture closes the drawer.
+    BackHandler(enabled = drawerOpen) { drawerOpen = false }
+
+    Box(modifier = Modifier.fillMaxSize().imePadding()) {
+        Scaffold(
+            containerColor = A0PocketColors.Background,
+            // Each screen renders its own A0PocketScaffold which already
+            // applies system-bar insets. Without this, the nav-bar inset is
+            // counted twice and the composer floats too high above the
+            // gesture bar.
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        ) { pad ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(A0PocketColors.Background)
+                    .padding(pad)
+            ) {
+                NavHost(navController = navController, startDestination = ROUTE_CHAT) {
+                    composable(ROUTE_CHAT) {
+                        ChatScreen(onMenu = { drawerOpen = true })
+                    }
+                    composable(ROUTE_CHATS) {
+                        ChatHistoryScreen(
+                            contexts = contexts,
+                            activeContextId = activeContextId,
+                            onMenu = { drawerOpen = true },
+                            onSelect = openChat,
+                            onDelete = deleteChat,
+                            onNewChat = createChat,
+                            onClose = { navigate(ROUTE_CHAT) },
+                            onRefresh = { scope.launch { repo.refreshContexts() } },
+                        )
+                    }
+                    composable("tasks") {
+                        TasksScreen(
+                            onCompose = { navController.navigate("tasks/new") },
+                            onMenu = { drawerOpen = true },
+                        )
+                    }
+                    composable("tasks/new") {
+                        TaskComposerScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable("terminal") { TerminalScreen(onMenu = { drawerOpen = true }) }
+                    composable("status") { StatusScreen(onMenu = { drawerOpen = true }) }
+                }
+            }
+        }
+
+        // Global notifications dialog. Lives at MainScaffold level so it's
+        // shared across all screens and can be opened from a notification
+        // tap (deep-link path) the same way as a bell-icon tap.
+        val bellOpen by NotificationsRepository.overlayOpen.collectAsStateWithLifecycle()
+        if (bellOpen) {
+            NotificationsDialog(onDismiss = { NotificationsRepository.closeOverlay() })
+        }
+
+        // Custom drawer overlay. Animates in/out; tapping the scrim closes.
+        // Available on every screen now that the bottom bar is gone.
+        CustomChatDrawer(
+            open = drawerOpen,
+            onDismiss = { drawerOpen = false }
+        ) {
+            ChatDrawerContent(
+                contexts = contexts,
+                activeContextId = activeContextId,
+                onNewChat = createChat,
+                onOpenChats = { navigate(ROUTE_CHATS) },
+                onOpenTasks = { navigate("tasks") },
+                onOpenTerminal = { navigate("terminal") },
+                onOpenStatus = { navigate("status") },
+                onSelectChat = openChat,
+                onRefresh = { scope.launch { repo.refreshContexts() } }
+            )
+        }
+    }
+}
+
+/**
+ * Minimal drawer overlay: scrim + sliding sheet, both animated by
+ * `animateFloatAsState`. No gesture handling — the only way to open is
+ * via the `open=true` parameter, and the only way to close is via the
+ * scrim's click handler or external state change (BackHandler, row
+ * select, etc.). This avoids all of Material 3 ModalNavigationDrawer's
+ * gesture-ambiguity problems (accidental swipe-open, drag-close eating
+ * button taps in the drawer body).
+ */
+@Composable
+private fun CustomChatDrawer(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val sheetWidth = 300.dp
+    val density = LocalDensity.current
+    val sheetWidthPx = with(density) { sheetWidth.toPx() }
+
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (open) 1f else 0f,
+        animationSpec = tween(durationMillis = 220),
+        label = "drawerProgress"
+    )
+
+    if (animatedProgress <= 0f) return
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Scrim
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.4f * animatedProgress))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        )
+        // Sheet, translated by (1 - progress) * width so it slides in from the left
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .fillMaxHeight()
+                .width(sheetWidth)
+                .graphicsLayer {
+                    translationX = -sheetWidthPx * (1f - animatedProgress)
+                }
+                .background(A0PocketColors.Surface)
+        ) {
+            content()
+        }
+    }
+}

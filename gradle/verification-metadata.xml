@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Dependency verification for A0 Pocket.
+  Verified: the dependencies this repo ADDED (JUnit 4.13.2, its hamcrest-core 1.3 and that one's parent
+  pom hamcrest-parent 1.3), each against the
+  checksum Maven Central publishes next to the file. Central publishes .sha1 (and .md5) for these two,
+  no .sha256: https://repo1.maven.org/maven2/junit/junit/4.13.2/ and .../org/hamcrest/hamcrest-core/1.3/.
+  Trusted without an entry: every other group. They are the build's existing toolchain (Android Gradle
+  Plugin, Kotlin, AndroidX, the libraries in gradle/libs.versions.toml), unchanged from the build this
+  app was copied from. A new dependency group gets its own component here when it is added.
+-->
+<verification-metadata xmlns="https://schema.gradle.org/dependency-verification"
+                       xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                       xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.3.xsd">
+   <configuration>
+      <verify-metadata>true</verify-metadata>
+      <verify-signatures>false</verify-signatures>
+      <trusted-artifacts>
+         <trust group="^(?!junit$|org[.]hamcrest$).*$" regex="true" reason="the existing toolchain; see the comment above"/>
+      </trusted-artifacts>
+   </configuration>
+   <components>
+      <component group="junit" name="junit" version="4.13.2">
+         <artifact name="junit-4.13.2.jar">
+            <sha1 value="8ac9e16d933b6fb43bc7f576336b8f4d7eb5ba12" origin="Maven Central junit-4.13.2.jar.sha1"/>
+         </artifact>
+         <artifact name="junit-4.13.2.pom">
+            <sha1 value="73bc5be628edeb297a1caf421a5a2e494798b92f" origin="Maven Central junit-4.13.2.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="org.hamcrest" name="hamcrest-core" version="1.3">
+         <artifact name="hamcrest-core-1.3.jar">
+            <sha1 value="42a25dc3219429f0e5d060061f71acb49bf010a0" origin="Maven Central hamcrest-core-1.3.jar.sha1"/>
+         </artifact>
+         <artifact name="hamcrest-core-1.3.pom">
+            <sha1 value="872e413497b906e7c9fa85ccc96046c5d1ef7ece" origin="Maven Central hamcrest-core-1.3.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="org.hamcrest" name="hamcrest-parent" version="1.3">
+         <artifact name="hamcrest-parent-1.3.pom">
+            <sha1 value="80391bd32bfa4837a15215d5e9f07c60555c379a" origin="Maven Central hamcrest-parent-1.3.pom.sha1"/>
+         </artifact>
+      </component>
+   </components>
+</verification-metadata>
