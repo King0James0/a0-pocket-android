@@ -2,9 +2,16 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
-- **Four comments still name the removed A0PocketService.** `chat/ChatRepository.kt:51`,
-  `notifications/NotificationsRepository.kt:118`, `service/NotificationHelper.kt:14` and
-  `ui/main/MainScaffold.kt:100` describe a service that left at Stage 7. Bar: no comment in `app/src`
+- **"Forget this server" must clear the stored key.** Stage 11's Forget clears `PocketServer.url` and
+  `.key`, which today live only in memory. Pairing (A3, Stage 12) adds the Keystore store. Bar: after a
+  Forget, a cold start finds no address and no key, proven by a unit test that goes red when the clear
+  is removed.
+- **"Forget this server" wraps to two lines at font scale 1.3** on the Settings screen (seen on the
+  emulator, Stage 11). It is readable and it works. Bar: the button text fits one line at font scale
+  1.3, or the two buttons stack.
+- **Three comments still name the removed A0PocketService.** `chat/ChatRepository.kt:51`,
+  `service/NotificationHelper.kt:14` and `ui/main/MainScaffold.kt:98` describe a service that left at
+  Stage 7 (the fourth left with `NotificationsRepository.kt` at Stage 11). Bar: no comment in `app/src`
   names a class that no longer exists, checked when the old chat and notification code is removed.
 - **The chat screens are not yet seen on a phone.** They need a paired server, so their phone check
   (both modes, font scale 1.3, 200 messages, a queued and a steered message) runs once against a
