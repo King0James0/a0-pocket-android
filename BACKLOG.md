@@ -2,6 +2,15 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
+- **Four comments still name the removed A0PocketService.** `chat/ChatRepository.kt:51`,
+  `notifications/NotificationsRepository.kt:118`, `service/NotificationHelper.kt:14` and
+  `ui/main/MainScaffold.kt:100` describe a service that left at Stage 7. Bar: no comment in `app/src`
+  names a class that no longer exists, checked when the old chat and notification code is removed.
+- **The chat screens are not yet seen on a phone.** They need a paired server, so their phone check
+  (both modes, font scale 1.3, 200 messages, a queued and a steered message) runs once against a
+  throwaway Agent Zero at Stage 12b, with the other server checks. Bar: that run's screenshots and
+  its crash log (0 lines) in the build record.
+
 - **The string mirror is out of date.** `docs/internal/TEMPLATES.md` mirrors `strings.xml`, but its
   setup rows still say the old welcome text ("over your tailnet"). The app reads only `strings.xml`,
   so users do not see it. Bar: every row in the mirror equals its string in `strings.xml`, checked when
