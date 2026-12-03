@@ -11,9 +11,13 @@ import io.github.king0james0.a0pocket.api.models.PocketHistory
 import io.github.king0james0.a0pocket.api.models.PocketInboxPage
 import io.github.king0james0.a0pocket.api.models.PocketPaired
 import io.github.king0james0.a0pocket.api.models.PocketPaused
+import io.github.king0james0.a0pocket.api.models.PocketSchedule
 import io.github.king0james0.a0pocket.api.models.PocketSent
 import io.github.king0james0.a0pocket.api.models.PocketSession
 import io.github.king0james0.a0pocket.api.models.PocketStopped
+import io.github.king0james0.a0pocket.api.models.PocketTaskId
+import io.github.king0james0.a0pocket.api.models.PocketTaskOne
+import io.github.king0james0.a0pocket.api.models.PocketTasks
 import io.github.king0james0.a0pocket.api.models.PocketTz
 import io.github.king0james0.a0pocket.api.models.PocketUnpaired
 import io.github.king0james0.a0pocket.api.models.PocketUnread
@@ -130,6 +134,29 @@ class PocketApi(
             else -> putJsonArray("ids") { ids.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }
         }
     }
+
+    suspend fun tasksList() = get("tasks_list", PocketTasks.serializer())
+
+    suspend fun taskGet(taskId: String) = get("task_get?task_id=${enc(taskId)}", PocketTaskOne.serializer())
+
+    /** The phone never sends a time zone: the task runs in the zone of `client_info` (CONTRACT). */
+    suspend fun taskCreate(name: String, prompt: String, schedule: PocketSchedule) = post("task_create", buildJsonObject {
+        put("name", name); put("prompt", prompt)
+        put("schedule", buildJsonObject {
+            put("minute", schedule.minute); put("hour", schedule.hour); put("day", schedule.day)
+            put("month", schedule.month); put("weekday", schedule.weekday)
+        })
+    }, PocketTaskOne.serializer())
+
+    suspend fun taskRun(taskId: String) = post("task_run", taskBody(taskId), PocketTaskOne.serializer())
+
+    suspend fun taskEnable(taskId: String) = post("task_enable", taskBody(taskId), PocketTaskOne.serializer())
+
+    suspend fun taskDisable(taskId: String) = post("task_disable", taskBody(taskId), PocketTaskOne.serializer())
+
+    suspend fun taskDelete(taskId: String) = post("task_delete", taskBody(taskId), PocketTaskId.serializer())
+
+    private fun taskBody(taskId: String) = buildJsonObject { put("task_id", taskId) }
 
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 

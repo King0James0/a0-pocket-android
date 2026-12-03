@@ -19,6 +19,9 @@ object ConfigManager {
     private const val K_DEMO_MODE = "demo_mode"
     private const val K_USER_AVATAR_PATH = "user_avatar_path"
     private const val K_AUTO_START_ON_BOOT = "auto_start_on_boot"
+    private const val K_SSH_HOST = "ssh_host"
+    private const val K_SSH_USER = "ssh_user"
+    private const val K_SSH_PORT = "ssh_port"
 
     private const val DEFAULT_API_BASE = "/mobile"
     private const val DEFAULT_PORT = 443
@@ -98,6 +101,24 @@ object ConfigManager {
         _userAvatarPath.value = prefs.getString(K_USER_AVATAR_PATH, null)
         _autoStartOnBoot.value = prefs.getBoolean(K_AUTO_START_ON_BOOT, false)
     }
+
+    /** The terminal's SSH host, user and port (A7). Null until the user sets all three. */
+    var sshTarget: io.github.king0james0.a0pocket.ssh.SshTarget?
+        get() {
+            val host = prefs.getString(K_SSH_HOST, null) ?: return null
+            val user = prefs.getString(K_SSH_USER, null) ?: return null
+            val port = prefs.getInt(K_SSH_PORT, 0).takeIf { it in 1..65535 } ?: return null
+            return io.github.king0james0.a0pocket.ssh.SshTarget(host, user, port)
+        }
+        set(value) {
+            prefs.edit().apply {
+                if (value == null) {
+                    remove(K_SSH_HOST); remove(K_SSH_USER); remove(K_SSH_PORT)
+                } else {
+                    putString(K_SSH_HOST, value.host); putString(K_SSH_USER, value.user); putInt(K_SSH_PORT, value.port)
+                }
+            }.apply()
+        }
 
     var autoStartOnBoot: Boolean
         get() = _autoStartOnBoot.value

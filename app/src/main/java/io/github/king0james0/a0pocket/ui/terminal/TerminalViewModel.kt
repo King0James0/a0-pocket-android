@@ -5,6 +5,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.ssh.BiometricGate
+import io.github.king0james0.a0pocket.ssh.HostKeys
+import io.github.king0james0.a0pocket.ssh.SshTarget
 import io.github.king0james0.a0pocket.ssh.KnownHostsVerifier
 import io.github.king0james0.a0pocket.ssh.SshClient
 import io.github.king0james0.a0pocket.ssh.SshKeyManager
@@ -24,8 +26,12 @@ sealed interface TerminalState {
     data object Connected : TerminalState
     data class AuthFailed(val message: String) : TerminalState
     data class NetworkError(val message: String) : TerminalState
-    /** Server's host key doesn't match the pinned fingerprint — refuse. */
-    data class HostKeyMismatch(val message: String) : TerminalState
+    /** No host, user and port yet (A7: there is no default). */
+    data object NoTarget : TerminalState
+    /** First connect to this host: show its fingerprint and ask. Nothing is saved yet. */
+    data class HostKeyNew(val seen: KnownHostsVerifier.Seen) : TerminalState
+    /** The host's key is not the saved one: block with a warning (HR11). */
+    data class HostKeyChanged(val seen: KnownHostsVerifier.Seen) : TerminalState
 }
 
 class TerminalViewModel(app: Application) : AndroidViewModel(app) {
@@ -73,18 +79,18 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
             _state.value = TerminalState.Locked
             return
         }
-        val host = ConfigManager.a0Host
-        if (host.isNullOrBlank()) {
-            _state.value = TerminalState.NetworkError("a0 host not configured; complete first-run setup")
+        val target = ConfigManager.sshTarget
+        if (target == null) {
+            _state.value = TerminalState.NoTarget
             return
         }
-        val hostNoPort = host.removePrefix("http://").removePrefix("https://").substringBefore(':')
+        verifier.last = null
         viewModelScope.launch {
             _state.value = TerminalState.Connecting
             SshClient.connect(
-                host = hostNoPort,
-                port = 22,
-                user = "",
+                host = target.host,
+                port = target.port,
+                user = target.user,
                 verifier = verifier
             )
                 .onSuccess {
@@ -98,11 +104,10 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { err ->
                     val msg = err.message ?: err.javaClass.simpleName
+                    val seen = verifier.last?.takeIf { it.host == target.host && it.port == target.port }
                     _state.value = when {
-                        msg.contains("host key", ignoreCase = true) ||
-                            msg.contains("mismatch", ignoreCase = true) ||
-                            msg.contains("verification", ignoreCase = true) ->
-                            TerminalState.HostKeyMismatch(msg)
+                        seen?.verdict == HostKeys.Verdict.NEW -> TerminalState.HostKeyNew(seen)
+                        seen?.verdict == HostKeys.Verdict.CHANGED -> TerminalState.HostKeyChanged(seen)
                         msg.contains("auth", ignoreCase = true) ||
                             msg.contains("publickey", ignoreCase = true) ->
                             TerminalState.AuthFailed(msg)
@@ -120,6 +125,36 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     fun onBiometricUnlocked() {
         _state.value = TerminalState.Idle
         tryConnect()
+    }
+
+    /** Saves the host, user and port the user typed; false = a field is wrong (the screen shows why). */
+    fun saveTarget(host: String, user: String, port: String): Boolean {
+        val target = SshTarget.of(host, user, port) ?: return false
+        if (target != ConfigManager.sshTarget) {
+            disconnect()
+            ConfigManager.sshTarget = target
+        }
+        _state.value = TerminalState.Idle
+        return true
+    }
+
+    /** The user checked a NEW host's fingerprint and said yes: save it, then connect. */
+    fun trustHost() {
+        val s = _state.value as? TerminalState.HostKeyNew ?: return
+        viewModelScope.launch {
+            verifier.trust(s.seen)
+            _state.value = TerminalState.Idle
+            tryConnect()
+        }
+    }
+
+    /** After a CHANGED warning, the user removed the saved key. Nothing connects; the next try asks again. */
+    fun forgetHostKey() {
+        val s = _state.value as? TerminalState.HostKeyChanged ?: return
+        viewModelScope.launch {
+            verifier.forget(s.seen.host, s.seen.port)
+            _state.value = TerminalState.Idle
+        }
     }
 
     /** Called when the user dismisses or fails the biometric prompt. */

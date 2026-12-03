@@ -40,6 +40,7 @@ import io.github.king0james0.a0pocket.notifications.NotificationsRepository
 import io.github.king0james0.a0pocket.ui.chat.ChatDrawerContent
 import io.github.king0james0.a0pocket.ui.chat.ChatHistoryScreen
 import io.github.king0james0.a0pocket.ui.chats.ChatThreadScreen
+import io.github.king0james0.a0pocket.ui.tasks.TaskDetailScreen
 import io.github.king0james0.a0pocket.ui.notifications.NotificationsDialog
 import io.github.king0james0.a0pocket.ui.status.StatusScreen
 import io.github.king0james0.a0pocket.ui.tasks.TaskComposerScreen
@@ -200,11 +201,18 @@ fun MainScaffold() {
                     composable("tasks") {
                         TasksScreen(
                             onCompose = { navController.navigate("tasks/new") },
+                            onOpen = { navController.navigate("tasks/one/$it") },
                             onMenu = { drawerOpen = true },
                         )
                     }
                     composable("tasks/new") {
                         TaskComposerScreen(onBack = { navController.popBackStack() })
+                    }
+                    composable("tasks/one/{id}") { entry ->
+                        TaskDetailScreen(
+                            taskId = entry.arguments?.getString("id").orEmpty(),
+                            onBack = { navController.popBackStack() },
+                        )
                     }
                     composable("terminal") { TerminalScreen(onMenu = { drawerOpen = true }) }
                     composable("status") { StatusScreen(onMenu = { drawerOpen = true }) }

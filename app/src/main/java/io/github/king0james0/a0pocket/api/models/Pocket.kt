@@ -137,3 +137,42 @@ data class PocketUploaded(
     val size: Long,
     val sha256: String,
 )
+
+/** A `Task`'s schedule: 5 cron fields; `timezone` comes back from the server and is never sent. */
+@Serializable
+data class PocketSchedule(
+    val minute: String = "*",
+    val hour: String = "*",
+    val day: String = "*",
+    val month: String = "*",
+    val weekday: String = "*",
+    val timezone: String? = null,
+) {
+    val cron: String get() = listOf(minute, hour, day, month, weekday).joinToString(" ")
+}
+
+/** CONTRACT `Task`. `prompt`, `system_prompt` and `last_result` come only from `task_get`. */
+@Serializable
+data class PocketTask(
+    val uuid: String,
+    val name: String,
+    val state: String,
+    val type: String,
+    val schedule: PocketSchedule? = null,
+    @SerialName("last_run") val lastRun: String? = null,
+    @SerialName("next_run") val nextRun: String? = null,
+    @SerialName("last_result_preview") val lastResultPreview: String = "",
+    @SerialName("read_only") val readOnly: Boolean = false,
+    val prompt: String? = null,
+    @SerialName("system_prompt") val systemPrompt: String? = null,
+    @SerialName("last_result") val lastResult: String? = null,
+)
+
+@Serializable
+data class PocketTasks(val ok: Boolean, val tasks: List<PocketTask>)
+
+@Serializable
+data class PocketTaskOne(val ok: Boolean, val task: PocketTask)
+
+@Serializable
+data class PocketTaskId(val ok: Boolean, @SerialName("task_id") val taskId: String)

@@ -51,8 +51,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.fragment.app.FragmentActivity
 import io.github.king0james0.a0pocket.R
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.ssh.BiometricGate
+import io.github.king0james0.a0pocket.ssh.KnownHostsVerifier
+import io.github.king0james0.a0pocket.ssh.SshTarget
 import io.github.king0james0.a0pocket.ui.components.CardSurface
+import io.github.king0james0.a0pocket.ui.components.PocketButton
+import io.github.king0james0.a0pocket.ui.components.PocketCard
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.notifications.BellAction
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
@@ -106,26 +115,40 @@ fun TerminalScreen(
                     onClear = { viewModel.clearScrollback() },
                     onDisconnect = { viewModel.disconnect() }
                 )
-                is TerminalState.Connecting -> CenteredText("Connecting to the SSH host\u2026")
+                is TerminalState.Connecting -> CenteredText("Connecting to the SSH host…")
                 is TerminalState.AuthFailed -> SetupView(
                     publicKey = publicKey,
-                    hint = "Auth failed: ${s.message}. Install the key on the host and retry.",
-                    onRetry = { viewModel.tryConnect() }
+                    hint = "The server did not accept this phone's key: ${s.message}. Put the key on the server, then try again.",
+                    onRetry = { viewModel.tryConnect() },
+                    onSave = viewModel::saveTarget
                 )
                 is TerminalState.NetworkError -> SetupView(
                     publicKey = publicKey,
-                    hint = "Network error: ${s.message}",
-                    onRetry = { viewModel.tryConnect() }
+                    hint = "The phone could not reach the server: ${s.message}",
+                    onRetry = { viewModel.tryConnect() },
+                    onSave = viewModel::saveTarget
                 )
-                is TerminalState.HostKeyMismatch -> SetupView(
+                is TerminalState.HostKeyNew -> HostKeyNewView(
+                    seen = s.seen,
+                    onTrust = { viewModel.trustHost() },
+                    onCancel = { viewModel.disconnect() }
+                )
+                is TerminalState.HostKeyChanged -> HostKeyChangedView(
+                    seen = s.seen,
+                    onForget = { viewModel.forgetHostKey() },
+                    onBack = { viewModel.disconnect() }
+                )
+                TerminalState.NoTarget -> SetupView(
                     publicKey = publicKey,
-                    hint = "⚠ Host key mismatch: ${s.message}. The server's SSH key has changed since the last connection. Refusing to connect.",
-                    onRetry = { viewModel.tryConnect() }
+                    hint = "Type the SSH host, user and port first.",
+                    onRetry = { viewModel.tryConnect() },
+                    onSave = viewModel::saveTarget
                 )
                 TerminalState.Idle -> SetupView(
                     publicKey = publicKey,
                     hint = null,
-                    onRetry = { viewModel.tryConnect() }
+                    onRetry = { viewModel.tryConnect() },
+                    onSave = viewModel::saveTarget
                 )
             }
         }
@@ -172,10 +195,120 @@ private fun CenteredText(text: String) {
 }
 
 @Composable
+private fun TargetCard(onSave: (String, String, String) -> Boolean) {
+    val saved = remember { ConfigManager.sshTarget }
+    var host by remember { mutableStateOf(saved?.host ?: "") }
+    var user by remember { mutableStateOf(saved?.user ?: "") }
+    var port by remember { mutableStateOf(saved?.port?.toString() ?: "") }
+    var problem by remember { mutableStateOf<String?>(null) }
+    PocketCard(modifier = Modifier.fillMaxWidth()) {
+        Text("SSH server", color = A0PocketColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Spacer(Modifier.height(8.dp))
+        TargetField("Host name or address", host, KeyboardType.Uri) { host = it }
+        TargetField("User", user, KeyboardType.Ascii) { user = it }
+        TargetField("Port (often 22)", port, KeyboardType.Number) { port = it.filter(Char::isDigit).take(5) }
+        problem?.let {
+            Text(it, color = A0PocketColors.Error, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        PocketButton(text = "Save", onClick = {
+            problem = SshTarget.problem(host, user, port)
+            if (problem == null) onSave(host, user, port)
+        })
+    }
+}
+
+@Composable
+private fun TargetField(label: String, value: String, type: KeyboardType, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = type, autoCorrectEnabled = false),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+    )
+}
+
+@Composable
+private fun Fingerprint(label: String, value: String) {
+    Text(label, color = A0PocketColors.TextSecondary, fontSize = 12.sp)
+    Text(value, color = A0PocketColors.TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+        modifier = Modifier.padding(bottom = 8.dp))
+}
+
+/** First connect: the user checks the fingerprint against the server before anything is saved. */
+@Composable
+private fun HostKeyNewView(seen: KnownHostsVerifier.Seen, onTrust: () -> Unit, onCancel: () -> Unit) {
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+        PocketCard(modifier = Modifier.fillMaxWidth()) {
+            Text("Check this server's key", color = A0PocketColors.TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "This is the first connection to ${seen.host}:${seen.port}. On the server, this command shows its keys:",
+                color = A0PocketColors.TextSecondary, fontSize = 13.sp
+            )
+            Text(HOST_KEY_COMMAND, color = A0PocketColors.TextPrimary, fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(vertical = 8.dp))
+            Fingerprint("The key the server sent (${seen.keyType}):", seen.fingerprint)
+            Text("Connect only if the two are the same.", color = A0PocketColors.TextSecondary, fontSize = 13.sp)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PocketButton(text = "Cancel", onClick = onCancel, quiet = true, modifier = Modifier.weight(1f))
+                PocketButton(text = "They are the same", onClick = onTrust, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** A changed key never connects (HR11). The only way on is to remove the saved key on purpose. */
+@Composable
+private fun HostKeyChangedView(seen: KnownHostsVerifier.Seen, onForget: () -> Unit, onBack: () -> Unit) {
+    var confirm by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
+        PocketCard(modifier = Modifier.fillMaxWidth()) {
+            Text("The server's key has changed", color = A0PocketColors.Error, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "${seen.host}:${seen.port} sent a different key than the last time. This can mean that another " +
+                    "computer is between this phone and the server. The app does not connect.",
+                color = A0PocketColors.TextPrimary, fontSize = 13.sp
+            )
+            Spacer(Modifier.height(8.dp))
+            Fingerprint("Saved key:", seen.pinned ?: "")
+            Fingerprint("Key now (${seen.keyType}):", seen.fingerprint)
+            Text(
+                "If you know that the server got a new key (for example, after a new install), you can remove the " +
+                    "saved key. The next connection then asks you to check the new key.",
+                color = A0PocketColors.TextSecondary, fontSize = 13.sp
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PocketButton(text = "Back", onClick = onBack, modifier = Modifier.weight(1f))
+                PocketButton(text = "Remove the saved key", onClick = { confirm = true }, quiet = true,
+                    modifier = Modifier.weight(1f))
+            }
+        }
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Remove the saved key?") },
+            text = { Text("Do this only if you are sure that the server's key changed on purpose.") },
+            confirmButton = { TextButton(onClick = { confirm = false; onForget() }) { Text("Remove") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+private const val HOST_KEY_COMMAND = "for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf \"\$f\"; done"
+
+@Composable
 private fun SetupView(
     publicKey: String?,
     hint: String?,
-    onRetry: () -> Unit
+    onRetry: () -> Unit,
+    onSave: (String, String, String) -> Boolean
 ) {
     val context = LocalContext.current
     Column(
@@ -184,6 +317,8 @@ private fun SetupView(
             .padding(16.dp)
             .verticalScroll(rememberScrollState())
     ) {
+        TargetCard(onSave)
+        Spacer(Modifier.height(16.dp))
         Text(
             text = stringResource(R.string.terminal_setup_header),
             color = A0PocketColors.TextPrimary,
@@ -281,7 +416,7 @@ private fun SetupView(
                 contentColor = A0PocketColors.TextPrimary
             )
         ) {
-            Text("Retry connection")
+            Text("Connect")
         }
     }
 }

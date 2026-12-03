@@ -23,7 +23,6 @@ import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.Factory
 import net.schmizz.sshj.common.KeyType
 import net.schmizz.sshj.connection.channel.direct.Session
-import net.schmizz.sshj.transport.verification.PromiscuousVerifier
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
@@ -43,9 +42,8 @@ import java.util.concurrent.TimeUnit
  * Thread-safety: all sshj calls go through Dispatchers.IO. The callers
  * from ViewModels invoke these as suspend functions.
  *
- * Host-key verification: Phase 6b accepts any host key (PromiscuousVerifier)
- * to get the auth path validated first. Phase 6d will switch to
- * known_hosts TOFU backed by Room.
+ * Host-key verification: the caller's verifier decides (KnownHostsVerifier: only a saved,
+ * equal key connects). There is no accept-all fallback (HR11).
  */
 object SshClient {
 
@@ -85,7 +83,7 @@ object SshClient {
         host: String,
         port: Int = 22,
         user: String,
-        verifier: net.schmizz.sshj.transport.verification.HostKeyVerifier? = null
+        verifier: net.schmizz.sshj.transport.verification.HostKeyVerifier
     ): Result<Unit> {
         if (ConfigManager.demoMode) {
             demoConnected = true
@@ -110,10 +108,7 @@ object SshClient {
                 val client = SSHClient(cfg).apply {
                     connectTimeout = CONNECT_TIMEOUT_MS
                     timeout = CONNECT_TIMEOUT_MS
-                    // Caller provides a verifier (KnownHostsVerifier in 6d+);
-                    // PromiscuousVerifier fallback kept for tests where the
-                    // caller can't plumb a real verifier in.
-                    addHostKeyVerifier(verifier ?: PromiscuousVerifier())
+                    addHostKeyVerifier(verifier)
                 }
                 LogCollector.d(TAG, "connecting to $user@$host:$port")
                 client.connect(host, port)

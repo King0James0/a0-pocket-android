@@ -32,7 +32,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import io.github.king0james0.a0pocket.api.models.TaskSchedule
+import io.github.king0james0.a0pocket.api.models.PocketSchedule
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.king0james0.a0pocket.ui.components.CardSurface
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
@@ -51,6 +52,7 @@ fun TaskComposerScreen(
     var month by remember { mutableStateOf("*") }
     var weekday by remember { mutableStateOf("*") }
     var submitting by remember { mutableStateOf(false) }
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
 
     A0PocketScaffold(title = "New scheduled task", onBack = onBack) { pad ->
         Column(
@@ -94,6 +96,7 @@ fun TaskComposerScreen(
                 fontSize = 11.sp
             )
 
+            notice?.let { NoticeLine(it) }       // e.g. bad_schedule: the server's own sentence
             Spacer(Modifier.height(24.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = onBack, modifier = Modifier.weight(1f)) {
@@ -103,27 +106,25 @@ fun TaskComposerScreen(
                     onClick = {
                         if (submitting) return@Button
                         if (name.isBlank() || prompt.isBlank()) {
-                            Toast.makeText(context, "Name and prompt required", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Type a name and a prompt.", Toast.LENGTH_SHORT).show()
                             return@Button
                         }
                         submitting = true
                         viewModel.create(
                             name = name.trim(),
                             prompt = prompt.trim(),
-                            schedule = TaskSchedule(
+                            schedule = PocketSchedule(
                                 minute = minute.ifBlank { "*" },
                                 hour = hour.ifBlank { "*" },
                                 day = day.ifBlank { "*" },
                                 month = month.ifBlank { "*" },
                                 weekday = weekday.ifBlank { "*" }
                             )
-                        ) { ok, err ->
+                        ) { ok ->
                             submitting = false
                             if (ok) {
-                                Toast.makeText(context, "Task created", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Task made", Toast.LENGTH_SHORT).show()
                                 onBack()
-                            } else {
-                                Toast.makeText(context, "Failed: $err", Toast.LENGTH_LONG).show()
                             }
                         }
                     },

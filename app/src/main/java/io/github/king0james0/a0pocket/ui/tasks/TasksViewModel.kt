@@ -1,102 +1,91 @@
 package io.github.king0james0.a0pocket.ui.tasks
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import io.github.king0james0.a0pocket.api.MobileApiClient
-import io.github.king0james0.a0pocket.api.models.TaskCreateRequest
-import io.github.king0james0.a0pocket.api.models.TaskDto
-import io.github.king0james0.a0pocket.api.models.TaskSchedule
+import io.github.king0james0.a0pocket.api.PocketApi
+import io.github.king0james0.a0pocket.api.models.PocketSchedule
+import io.github.king0james0.a0pocket.api.models.PocketTask
+import io.github.king0james0.a0pocket.chats.ChatsHub
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-class TasksViewModel(app: Application) : AndroidViewModel(app) {
+/** The task screens on the contract's task routes (A6). Each screen's own instance reloads on resume. */
+class TasksViewModel(private val api: () -> PocketApi = ChatsHub::api) : ViewModel() {
 
-    private val _tasks = MutableStateFlow<List<TaskDto>>(emptyList())
-    val tasks: StateFlow<List<TaskDto>> = _tasks.asStateFlow()
+    private val _tasks = MutableStateFlow<List<PocketTask>>(emptyList())
+    val tasks: StateFlow<List<PocketTask>> = _tasks.asStateFlow()
 
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    /** The last refusal or failure, as one sentence; null when the last call worked. */
+    private val _notice = MutableStateFlow<String?>(null)
+    val notice: StateFlow<String?> = _notice.asStateFlow()
 
     private val _busy = MutableStateFlow<Set<String>>(emptySet())
     val busy: StateFlow<Set<String>> = _busy.asStateFlow()
 
-    init {
-        refresh()
-    }
+    /** One task with its prompt and last result (`task_get`), for the detail screen. */
+    private val _detail = MutableStateFlow<PocketTask?>(null)
+    val detail: StateFlow<PocketTask?> = _detail.asStateFlow()
 
     fun refresh() {
         viewModelScope.launch {
             _loading.value = true
-            MobileApiClient.tasksScheduled()
-                .onSuccess {
-                    _tasks.value = it.tasks
-                    _error.value = null
-                }
-                .onFailure { _error.value = it.message ?: it.javaClass.simpleName }
+            runCatching { api().tasksList().tasks }
+                .onSuccess { _tasks.value = it; _notice.value = null }
+                .onFailure { _notice.value = TaskText.refusal(it) }
             _loading.value = false
         }
     }
 
-    fun runNow(uuid: String) {
-        if (_busy.value.contains(uuid)) return
-        _busy.value = _busy.value + uuid
+    fun load(taskId: String) {
         viewModelScope.launch {
-            MobileApiClient.taskRun(uuid)
-            _busy.value = _busy.value - uuid
-            // Refresh so state/last_run update if the task flipped to running.
-            refresh()
+            runCatching { api().taskGet(taskId).task }
+                .onSuccess { _detail.value = it; _notice.value = null }
+                .onFailure { _notice.value = TaskText.refusal(it) }
         }
     }
 
-    fun delete(uuid: String) {
-        if (_busy.value.contains(uuid)) return
-        _busy.value = _busy.value + uuid
+    fun runNow(task: PocketTask) = act(task) { api().taskRun(task.uuid).task }
+
+    fun toggle(task: PocketTask) = act(task) {
+        if (task.state == "disabled") api().taskEnable(task.uuid).task else api().taskDisable(task.uuid).task
+    }
+
+    fun delete(task: PocketTask, onDone: () -> Unit = {}) = act(task) {
+        api().taskDelete(task.uuid)
+        _tasks.value = _tasks.value.filterNot { it.uuid == task.uuid }
+        onDone()
+        null
+    }
+
+    fun create(name: String, prompt: String, schedule: PocketSchedule, onDone: (Boolean) -> Unit) {
         viewModelScope.launch {
-            MobileApiClient.taskDelete(uuid)
-                .onSuccess {
-                    // Optimistic local removal so the list updates immediately.
-                    _tasks.value = _tasks.value.filterNot { it.uuid == uuid }
-                }
-            _busy.value = _busy.value - uuid
-            refresh()
+            runCatching { api().taskCreate(name, prompt, schedule) }
+                .onSuccess { _notice.value = null; onDone(true) }
+                .onFailure { _notice.value = TaskText.refusal(it); onDone(false) }
         }
     }
 
-    fun toggle(task: TaskDto) {
-        if (_busy.value.contains(task.uuid)) return
+    /** One change at a time per task. A changed task replaces its row (and the detail) at once; then a reload. */
+    private fun act(task: PocketTask, call: suspend () -> PocketTask?) {
+        if (task.uuid in _busy.value || !TaskText.canChange(task)) return
         _busy.value = _busy.value + task.uuid
         viewModelScope.launch {
-            val result = if (task.state == "disabled") {
-                MobileApiClient.taskEnable(task.uuid)
-            } else {
-                MobileApiClient.taskDisable(task.uuid)
-            }
+            runCatching { call() }
+                .onSuccess { changed ->
+                    _notice.value = null
+                    if (changed != null) {
+                        _tasks.value = _tasks.value.map { if (it.uuid == changed.uuid) changed else it }
+                        if (_detail.value?.uuid == changed.uuid) load(changed.uuid)
+                    }
+                }
+                .onFailure { _notice.value = TaskText.refusal(it) }
             _busy.value = _busy.value - task.uuid
             refresh()
-        }
-    }
-
-    fun create(
-        name: String,
-        prompt: String,
-        schedule: TaskSchedule,
-        onDone: (Boolean, String?) -> Unit
-    ) {
-        viewModelScope.launch {
-            MobileApiClient.taskCreate(
-                TaskCreateRequest(name = name, prompt = prompt, schedule = schedule)
-            )
-                .onSuccess {
-                    refresh()
-                    onDone(true, null)
-                }
-                .onFailure { onDone(false, it.message ?: it.javaClass.simpleName) }
         }
     }
 }

@@ -4,75 +4,65 @@ import android.content.Context
 import io.github.king0james0.a0pocket.chat.ChatDatabase
 import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.coroutines.runBlocking
+import net.schmizz.sshj.common.Buffer
 import net.schmizz.sshj.common.KeyType
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import java.security.PublicKey
-import java.security.MessageDigest
 
 /**
- * TOFU host-key verifier backed by the Room `ssh_known_hosts` table.
- *
- * First-connect behavior: pin whatever key the server presents. Every
- * subsequent connect to the same (host, port, key_type) must match the
- * pinned fingerprint, or the connection is rejected.
- *
- * This replaces sshj's PromiscuousVerifier that we used in 6b — under
- * that, every host-key was accepted, which is fine for bootstrap but
- * means a man-in-the-middle on the tailnet (unlikely but nonzero) would
- * see the session. With TOFU, the first connect establishes trust; any
- * subsequent MITM must either have the same private key (impossible
- * without compromising the server) or be caught by the fingerprint check.
+ * The saved host keys (Room `ssh_known_hosts`), checked with [HostKeys.verdict]. Only a SAME key connects.
+ * A NEW host and a CHANGED key are refused here; the terminal then reads [last] and asks (NEW) or blocks
+ * with a warning (CHANGED). Nothing is saved until the user says yes ([trust]).
  */
 class KnownHostsVerifier(context: Context) : HostKeyVerifier {
 
+    data class Seen(
+        val host: String,
+        val port: Int,
+        val keyType: String,
+        val fingerprint: String,
+        val pinned: String?,
+        val verdict: HostKeys.Verdict,
+    )
+
     private val dao = ChatDatabase.get(context.applicationContext).knownHostDao()
+
+    /** What the last check saw. The terminal clears it before each connect. */
+    @Volatile var last: Seen? = null
 
     override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {
         val keyType = KeyType.fromKey(key).toString()
-        val fingerprint = fingerprintOf(key)
-        val existing = runBlocking { dao.find(hostname, port, keyType) }
-        return if (existing == null) {
-            runBlocking {
-                dao.upsert(
-                    KnownHostEntity(
-                        host = hostname,
-                        port = port,
-                        key_type = keyType,
-                        fingerprint = fingerprint,
-                        first_seen_ms = System.currentTimeMillis()
-                    )
-                )
-            }
-            LogCollector.d(TAG, "TOFU pinned $hostname:$port $keyType $fingerprint")
-            true
-        } else {
-            val match = existing.fingerprint.equals(fingerprint, ignoreCase = false)
-            if (!match) {
-                LogCollector.w(
-                    TAG,
-                    "host key MISMATCH for $hostname:$port $keyType — " +
-                        "pinned=${existing.fingerprint} presented=$fingerprint"
-                )
-            }
-            match
+        val fingerprint = HostKeys.fingerprint(Buffer.PlainBuffer().putPublicKey(key).compactData)
+        val pinned = runBlocking { dao.find(hostname, port, keyType) }?.fingerprint
+        val verdict = HostKeys.verdict(pinned, fingerprint)
+        last = Seen(hostname, port, keyType, fingerprint, pinned, verdict)
+        if (verdict == HostKeys.Verdict.CHANGED) {
+            LogCollector.w(TAG, "host key CHANGED for $hostname:$port $keyType: saved=$pinned now=$fingerprint")
         }
+        return verdict == HostKeys.Verdict.SAME
     }
 
-    override fun findExistingAlgorithms(hostname: String, port: Int): List<String> {
-        // sshj calls this to negotiate which host-key types the server should
-        // send. Return empty to let sshj use its defaults — we're not yet
-        // opinionated about algorithm preference.
-        return emptyList()
+    /** The user checked a NEW host's fingerprint and said yes. A CHANGED key is never saved this way. */
+    suspend fun trust(seen: Seen) {
+        if (seen.verdict != HostKeys.Verdict.NEW) return
+        dao.upsert(
+            KnownHostEntity(
+                host = seen.host,
+                port = seen.port,
+                key_type = seen.keyType,
+                fingerprint = seen.fingerprint,
+                first_seen_ms = System.currentTimeMillis()
+            )
+        )
+        LogCollector.d(TAG, "saved ${seen.host}:${seen.port} ${seen.keyType} ${seen.fingerprint}")
     }
+
+    /** The user removed a host's saved key after a CHANGED warning. The next connect asks again. */
+    suspend fun forget(host: String, port: Int) = dao.forget(host, port)
+
+    override fun findExistingAlgorithms(hostname: String, port: Int): List<String> = emptyList()
 
     companion object {
         private const val TAG = "KnownHostsVerifier"
-
-        /** SHA-256 fingerprint of a public key, hex-encoded. */
-        fun fingerprintOf(key: PublicKey): String {
-            val encoded = key.encoded ?: return "unknown"
-            val sha = MessageDigest.getInstance("SHA-256").digest(encoded)
-            return sha.joinToString("") { "%02x".format(it) }
-        }
     }
 }
