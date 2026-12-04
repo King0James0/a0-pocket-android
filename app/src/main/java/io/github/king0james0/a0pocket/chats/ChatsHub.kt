@@ -27,7 +27,7 @@ import java.time.OffsetDateTime
  */
 object ChatsHub {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val http = OkHttpClient()
+    private val http = OkHttpClient.Builder().addInterceptor(io.github.king0james0.a0pocket.demo.DemoServer.interceptor).build()
 
     fun api(): PocketApi = PocketApi(PocketServer.url ?: throw PocketApiException(0, "not_paired", "This phone is not paired yet."),
         { PocketServer.key }, http)

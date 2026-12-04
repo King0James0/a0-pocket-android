@@ -57,24 +57,6 @@ object ConfigManager {
     private val _activeChatContext = MutableStateFlow(DEFAULT_CHAT_CONTEXT)
     val activeChatContextFlow: StateFlow<String> = _activeChatContext
 
-    // Intent-delivered request to open a specific top-level tab on the next
-    // composition. MainScaffold consumes this once and clears it. Not
-    // persisted — only meaningful for the in-flight notification tap.
-    private val _pendingInitialTab = MutableStateFlow<String?>(null)
-    val pendingInitialTabFlow: StateFlow<String?> = _pendingInitialTab
-    var pendingInitialTab: String?
-        get() = _pendingInitialTab.value
-        set(value) { _pendingInitialTab.value = value }
-
-    // Intent-delivered request to open the bell modal. MainScaffold flips
-    // NotificationsRepository.overlayOpen and clears this. Same one-shot
-    // semantics as pendingInitialTab.
-    private val _pendingShowNotifications = MutableStateFlow(false)
-    val pendingShowNotificationsFlow: StateFlow<Boolean> = _pendingShowNotifications
-    var pendingShowNotifications: Boolean
-        get() = _pendingShowNotifications.value
-        set(value) { _pendingShowNotifications.value = value }
-
     private val _demoMode = MutableStateFlow(false)
     val demoModeFlow: StateFlow<Boolean> = _demoMode
 
@@ -121,10 +103,11 @@ object ConfigManager {
 
     /** "Forget this server" (A9): this phone's pairing is removed here. The SSH target, look and profile stay. */
     fun forgetServer() {
-        prefs.edit().remove(K_A0_HOST).remove(K_CLIENT_ID).remove(K_ACTIVE_CHAT_CONTEXT).apply()
+        prefs.edit().remove(K_A0_HOST).remove(K_CLIENT_ID).remove(K_ACTIVE_CHAT_CONTEXT).remove(K_DEMO_MODE).apply()
         _a0Host.value = null
         _clientId.value = null
         _activeChatContext.value = DEFAULT_CHAT_CONTEXT
+        _demoMode.value = false                          // A10: "Forget this server" is also the way out of demo mode
     }
 
     /** The terminal's SSH host, user and port (A7). Null until the user sets all three. */
@@ -248,14 +231,12 @@ object ConfigManager {
             .putInt(K_PORT, DEFAULT_PORT)
             .putString(K_MOBILE_API_BASE, DEFAULT_API_BASE)
             .putString(K_CLIENT_ID, "demo-client")
-            .putString(K_DISPLAY_NAME, "Demo")
             .putBoolean(K_DEMO_MODE, true)
             .apply()
         _a0Host.value = "demo.local"
         _port.value = DEFAULT_PORT
         _mobileApiBase.value = DEFAULT_API_BASE
         _clientId.value = "demo-client"
-        _displayName.value = "Demo"
         _demoMode.value = true
     }
 

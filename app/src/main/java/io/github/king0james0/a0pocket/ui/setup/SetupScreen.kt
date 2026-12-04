@@ -82,15 +82,7 @@ fun SetupScreen(
                     },
                     onManual = viewModel::onManualEntrySelected,
                     onDemo = {
-                        io.github.king0james0.a0pocket.config.ConfigManager.applyDemoDefaults()
-                        // Fire and forget: downloads the demo avatar so the
-                        // chat + status screens render a professional image
-                        // right away. Letter fallback if the network fails.
-                        kotlinx.coroutines.CoroutineScope(
-                            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
-                        ).launch {
-                            io.github.king0james0.a0pocket.demo.DemoData.provisionDemoAssets(context)
-                        }
+                        io.github.king0james0.a0pocket.demo.DemoServer.enter()
                         onSetupComplete()
                     }
                 )

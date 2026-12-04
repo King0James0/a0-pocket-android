@@ -58,4 +58,38 @@ class WhatsNewTest {
         assertEquals(listOf(18L, 17L), inbox.items.value.map { it.id })
         assertNotNull(inbox.notice.value)
     }
+
+    /** The contract's list (18 unread, chat 9c1f...; 17 read, chat jxClhDed) and a mark that the server takes. */
+    private fun marking(): Pair<FakePlugin, InboxRepository> {
+        val fake = FakePlugin(mapOf(
+            "inbox_list?limit=50" to (200 to Contract.example("`GET inbox_list`")),
+            "inbox_mark_read" to (200 to Contract.example("`POST inbox_mark_read`")),
+        ))
+        return fake to InboxRepository { PocketApi("https://a0.example.com:8443", { "ph-947d1cb1df1e923c.secret" }, fake.client) }
+    }
+
+    private fun FakePlugin.marks() = seen.count { it.url.encodedPath.endsWith("inbox_mark_read") }
+
+    @Test
+    fun openingAChatWithNoUnreadRowSendsNoMark() = runBlocking {        // CONTROL: the chat with an unread row sends one
+        val (fake, inbox) = marking()
+        inbox.reload()
+        inbox.markChatRead("jxClhDed")                                  // its only row is read already
+        inbox.markChatRead("no-such-chat")
+        assertEquals(0, fake.marks())
+        inbox.markChatRead("9c1f2a4e-7b3d-4e8a-9f60-2d5c8b1a7e43")
+        assertEquals(1, fake.marks())
+        assertEquals(0, inbox.unread.value)
+    }
+
+    @Test
+    fun aReadRowSendsNoMark() = runBlocking {                           // CONTROL: the unread row sends one
+        val (fake, inbox) = marking()
+        inbox.reload()
+        inbox.markRead(inbox.items.value.single { it.id == 17L })
+        assertEquals(0, fake.marks())
+        inbox.markRead(inbox.items.value.single { it.id == 18L })
+        assertEquals(1, fake.marks())
+        assertEquals(0, inbox.unread.value)
+    }
 }

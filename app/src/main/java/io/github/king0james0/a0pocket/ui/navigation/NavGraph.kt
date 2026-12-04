@@ -6,6 +6,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import io.github.king0james0.a0pocket.config.ConfigManager
+import io.github.king0james0.a0pocket.demo.DemoServer
 import io.github.king0james0.a0pocket.ui.main.MainScaffold
 import io.github.king0james0.a0pocket.ui.setup.SetupScreen
 import io.github.king0james0.a0pocket.ui.setup.WelcomeScreen
@@ -26,7 +27,7 @@ fun A0PocketNavHost() {
                 onScan = { navController.navigate(ROUTE_SETUP) },
                 onType = { navController.navigate(ROUTE_SETUP) },
                 onDemo = {
-                    ConfigManager.demoMode = true
+                    DemoServer.enter()
                     navController.navigate(ROUTE_MAIN) { popUpTo(ROUTE_WELCOME) { inclusive = true } }
                 },
             )

@@ -14,7 +14,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import android.net.ConnectivityManager
 import android.net.Network
 import io.github.king0james0.a0pocket.config.ConfigManager
-import io.github.king0james0.a0pocket.demo.DemoData
+import io.github.king0james0.a0pocket.demo.DemoServer
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.coroutines.CoroutineScope
@@ -57,7 +57,7 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = Live.line.onNetworkAvailable()
             })
-        val nm =getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
         // Delete the Phase-1 approvals channel left over from earlier installs.
         // No-op on fresh installs.
@@ -112,14 +112,8 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         }
         nm.createNotificationChannel(alertsChannel)
 
-        // Demo mode: kick off a one-time avatar download on a background
-        // coroutine. Safe if the network is unavailable — falls through to
-        // the letter-fallback avatar.
-        if (ConfigManager.demoMode) {
-            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-                DemoData.provisionDemoAssets(this@A0PocketApplication)
-            }
-        }
+        // Demo mode (A10): the paired server is the in-app demo. No download: the demo needs no network.
+        if (ConfigManager.demoMode) DemoServer.attach()
     }
 
     /**

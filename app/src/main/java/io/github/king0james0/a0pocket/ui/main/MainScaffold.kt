@@ -53,9 +53,6 @@ import kotlinx.coroutines.launch
 private const val ROUTE_CHAT = "chat"
 private const val ROUTE_CHATS = "chats"
 
-// Routes a notification deep-link is allowed to target.
-private val DEEP_LINK_ROUTES = setOf(ROUTE_CHAT, "tasks", "terminal", "status")
-
 @Composable
 fun MainScaffold(onForgotten: () -> Unit = {}) {
     val navController = rememberNavController()
@@ -83,26 +80,6 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
         }
     }
 
-    // Notification-tap deep link: navigate to the pending route, then clear
-    // the pending value so re-composition doesn't loop.
-    val pendingTab by ConfigManager.pendingInitialTabFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingTab) {
-        val target = pendingTab ?: return@LaunchedEffect
-        if (target in DEEP_LINK_ROUTES && currentRoute != target) {
-            navigate(target)
-        }
-        ConfigManager.pendingInitialTab = null
-    }
-
-    // Notification-tap → open the bell modal. Driven by an intent extra
-    // set in A0PocketService.firePushNotification for webui_bell rows.
-    val pendingBell by ConfigManager.pendingShowNotificationsFlow.collectAsStateWithLifecycle()
-    LaunchedEffect(pendingBell) {
-        if (pendingBell) {
-            Live.inbox.show()
-            ConfigManager.pendingShowNotifications = false
-        }
-    }
 
     // Drawer state from the data-layer singletons; no VM plumbing at this
     // level.
