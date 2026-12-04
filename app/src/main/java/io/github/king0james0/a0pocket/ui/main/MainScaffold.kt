@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -53,6 +55,7 @@ import kotlinx.coroutines.launch
 
 private const val ROUTE_CHAT = "chat"
 private const val ROUTE_CHATS = "chats"
+private const val ROUTE_ARCHIVED = "chats/archived"
 
 @Composable
 fun MainScaffold(onForgotten: () -> Unit = {}) {
@@ -174,6 +177,21 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                             onNewChat = createChat,
                             onClose = { navigate(ROUTE_CHAT) },
                             onRefresh = { scope.launch { ChatsHub.refresh() } },
+                            onOpenArchived = { navigate(ROUTE_ARCHIVED) },
+                        )
+                    }
+                    composable(ROUTE_ARCHIVED) {                    // U3: the archived chats
+                        ChatHistoryScreen(
+                            contexts = contexts,
+                            activeContextId = activeContextId,
+                            onMenu = { drawerOpen = true },
+                            onSelect = openChat,
+                            onDelete = deleteChat,
+                            onNewChat = createChat,
+                            onClose = { navigate(ROUTE_CHATS) },
+                            onRefresh = { scope.launch { ChatsHub.refresh() } },
+                            archivedView = true,
+                            onBack = { navigate(ROUTE_CHATS) },
                         )
                     }
                     composable("tasks") {
@@ -229,7 +247,9 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                 onOpenTerminal = { navigate("terminal") },
                 onOpenStatus = { navigate("status") },
                 onSelectChat = openChat,
-                onRefresh = { scope.launch { ChatsHub.refresh() } }
+                onRefresh = { scope.launch { ChatsHub.refresh() } },
+                onDeleteChat = deleteChat,
+                onOpenArchived = { navigate(ROUTE_ARCHIVED) },
             )
         }
     }
@@ -262,7 +282,17 @@ private fun CustomChatDrawer(
 
     if (animatedProgress <= 0f) return
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    // U4: a swipe to the left closes the drawer. A Recent row that is swiped consumes its own drag (its trash
+    // button), so this one never sees it.
+    val closePx = with(density) { 64.dp.toPx() }
+    Box(modifier = Modifier.fillMaxSize().pointerInput(Unit) {
+        var dx = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { dx = 0f },
+            onDragEnd = { if (dx <= -closePx) onDismiss() },
+            onHorizontalDrag = { _, d -> dx += d },
+        )
+    }) {
         // Scrim
         Box(
             modifier = Modifier

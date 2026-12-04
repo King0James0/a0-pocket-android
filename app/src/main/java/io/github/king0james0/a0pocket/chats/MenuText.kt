@@ -1,6 +1,7 @@
 package io.github.king0james0.a0pocket.chats
 
 import io.github.king0james0.a0pocket.api.PocketApiException
+import io.github.king0james0.a0pocket.api.models.ChatContext
 import io.github.king0james0.a0pocket.api.models.PocketChatInfo
 import java.text.NumberFormat
 
@@ -51,6 +52,13 @@ object MenuText {
             return "Agent Zero does not allow a model preset per chat. Turn it on in Agent Zero's model settings."
         return null
     }
+
+    /** U3: the Chats tab and the drawer's Recent list: archived chats left out, pinned ones first, newest first. */
+    fun listed(rows: List<ChatContext>): List<ChatContext> =
+        rows.filterNot { it.archived }.sortedWith(compareByDescending<ChatContext> { it.pinned }.thenByDescending { it.lastMessageAtMs })
+
+    /** U3: the Archived list, newest first. */
+    fun archived(rows: List<ChatContext>): List<ChatContext> = rows.filter { it.archived }.sortedByDescending { it.lastMessageAtMs }
 
     fun compactQuestion(messages: Int, tokens: Long, model: String): String {
         val f = NumberFormat.getIntegerInstance()

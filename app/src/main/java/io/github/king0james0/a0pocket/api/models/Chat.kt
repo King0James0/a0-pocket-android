@@ -7,7 +7,9 @@ import kotlinx.serialization.Serializable
 data class ChatContext(
     val id: String,
     @SerialName("display_name") val displayName: String,
-    @SerialName("last_message_at_ms") val lastMessageAtMs: Long
+    @SerialName("last_message_at_ms") val lastMessageAtMs: Long,
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
 )
 
 @Serializable

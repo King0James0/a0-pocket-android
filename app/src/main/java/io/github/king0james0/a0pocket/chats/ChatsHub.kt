@@ -60,7 +60,8 @@ object ChatsHub {
 
     /** The old drawer's rows (ui/chat/ChatDrawer.kt) from the new list. */
     fun drawerRows(chats: List<PocketChat>): List<ChatContext> = chats.map {
-        ChatContext(id = it.id, displayName = it.name.ifBlank { "New chat" }, lastMessageAtMs = millis(it.lastMessage))
+        ChatContext(id = it.id, displayName = it.name.ifBlank { "New chat" }, lastMessageAtMs = millis(it.lastMessage),
+            pinned = it.pinned, archived = it.archived)
     }
 
     /**

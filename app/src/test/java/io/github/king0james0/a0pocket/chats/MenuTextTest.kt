@@ -38,6 +38,17 @@ class MenuTextTest {
     }
 
     @Test
+    fun pinnedChatsComeFirstAndArchivedOnesLeaveTheList() {          // U3
+        fun c(id: String, at: Long, pinned: Boolean = false, archived: Boolean = false) =
+            io.github.king0james0.a0pocket.api.models.ChatContext(id, id, at, pinned, archived)
+        val rows = listOf(c("old-pin", 1, pinned = true), c("new", 9), c("mid", 5), c("gone", 10, archived = true),
+            c("gone-pin", 11, pinned = true, archived = true))
+        assertEquals(listOf("old-pin", "new", "mid"), MenuText.listed(rows).map { it.id })
+        assertEquals(listOf("gone-pin", "gone"), MenuText.archived(rows).map { it.id })
+        assertEquals(listOf("new", "mid"), MenuText.listed(rows.map { it.copy(pinned = false) }).map { it.id }.take(2))   // CONTROL
+    }
+
+    @Test
     fun anOldPluginsPlain404IsTheUpdateSentence() {
         val plain = io.github.king0james0.a0pocket.api.PocketApiException(404, "http_404", "The server answered 404.")
         val json = io.github.king0james0.a0pocket.api.PocketApiException(404, "chat_not_found", "This chat does not exist on the server.")
