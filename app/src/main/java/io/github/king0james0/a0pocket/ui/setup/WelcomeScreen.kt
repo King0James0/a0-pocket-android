@@ -47,7 +47,7 @@ fun WelcomeScreen(onScan: () -> Unit, onType: () -> Unit, onDemo: () -> Unit) = 
         Text("Connect this phone to your Agent Zero. Open the A0 Pocket page in Agent Zero's Plugins list to get a code.",
             style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
         Step(Icons.Outlined.QrCodeScanner, "Scan the code", "Point the camera at the QR code on the page.", "Scan", onScan)
-        Step(Icons.Outlined.Keyboard, "Type the code", "Type the address and the 8-letter code from the page.", "Type", onType)
+        Step(Icons.Outlined.Keyboard, "Type the code", "Type the address and the 8-character code from the page.", "Type", onType)
         Step(Icons.Outlined.PlayCircle, "Try the demo", "See the app with made-up chats. Nothing is sent anywhere.", "Try", onDemo, quiet = true)
         Text("An unofficial client for Agent Zero.", style = MaterialTheme.typography.labelMedium,
             color = c.textSecondary, modifier = Modifier.padding(vertical = 8.dp))
