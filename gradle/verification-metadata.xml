@@ -13,6 +13,13 @@
   Trusted without an entry: every other group. They are the build's existing toolchain (Android Gradle
   Plugin, Kotlin, AndroidX, the libraries in gradle/libs.versions.toml), unchanged from the build this
   app was copied from. A new dependency group gets its own component here when it is added.
+  The emulator walk (BUILD_GATE.md: androidTest, and ui-test-manifest in debug) adds 41 files: the compose ui-test
+  libraries 1.7.6, androidx.test runner 1.6.2, ext junit 1.2.1 and what they pull in (core, monitor, annotation,
+  services storage, espresso core and idling-resource), kotlinx-coroutines-test, hamcrest library and integration,
+  jsr305 2.0.2 and javawriter 2.1.1. Each is verified against the checksum its repository publishes next to it:
+  Google Maven's .sha256 for androidx, Maven Central's .sha256 for kotlinx-coroutines-test, and Central's .sha1
+  for the 8 older files that have no .sha256 there. The trust rules leave out exactly these files, so a changed
+  walk library fails the build; the build tools' own javawriter 2.5.0 and jsr305 3.0.2 stay trusted.
 -->
 <verification-metadata xmlns="https://schema.gradle.org/dependency-verification"
                        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -21,7 +28,12 @@
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
-         <trust group="^(?!junit$|org[.]hamcrest$|io[.]socket$|org[.]sonatype[.]oss$|com[.]mikepenz([.].*)?$|org[.]apache[.]ivy$).*$" regex="true" reason="the existing toolchain; see the comment above"/>
+         <trust group="^(?!junit$|org[.]hamcrest$|io[.]socket$|org[.]sonatype[.]oss$|com[.]mikepenz([.].*)?$|org[.]apache[.]ivy$|androidx[.]test([.].*)?$|androidx[.]compose[.]ui$|org[.]jetbrains[.]kotlinx$|com[.]squareup$|com[.]google[.]code[.]findbugs$).*$" regex="true" reason="the existing toolchain; see the comment above"/>
+         <trust group="androidx.compose.ui" name="^(?!ui-test).*$" regex="true" reason="the existing toolchain; the walk's ui-test libraries are verified below"/>
+         <trust group="org.jetbrains.kotlinx" name="^(?!kotlinx-coroutines-test).*$" regex="true" reason="the existing toolchain; the walk's kotlinx-coroutines-test is verified below"/>
+         <trust group="com.squareup" name="^(?!javawriter$).*$" regex="true" reason="the existing toolchain (the build tools' javapoet)"/>
+         <trust group="com.squareup" name="javawriter" version="^(?!2[.]1[.]1$).*$" regex="true" reason="the build tools' javawriter 2.5.0; the walk's 2.1.1 is verified below"/>
+         <trust group="com.google.code.findbugs" version="^(?!2[.]0[.]2$).*$" regex="true" reason="the build tools' jsr305 3.0.2; the walk's 2.0.2 is verified below"/>
       </trusted-artifacts>
    </configuration>
    <components>
@@ -129,6 +141,173 @@
          </artifact>
          <artifact name="ivy-2.5.2.pom">
             <sha256 value="4ab2161fade3d841e9d87f2255f7607cb88709c6c848f7fb25d06691dd956e44" origin="Maven Central ivy-2.5.2.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test" version="1.7.6">
+         <artifact name="ui-test-1.7.6.module">
+            <sha256 value="b868d4e2b895ce946f1829c8ca8336cbf1d477b81593a0b41b8b717d3fcee390" origin="Google Maven ui-test-1.7.6.module.sha256"/>
+         </artifact>
+         <artifact name="ui-test-metadata-1.7.6.jar">
+            <sha256 value="a79ffab96e477d235ff6f30b3b6db8afc7a22134b9e20165696943f09b42f609" origin="Google Maven ui-test-1.7.6.jar.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test-android" version="1.7.6">
+         <artifact name="ui-test-android-1.7.6.module">
+            <sha256 value="e5263a9ae751afc404a72ba686d0c4cbf469a1b5cd7705641a26ae369f100313" origin="Google Maven ui-test-android-1.7.6.module.sha256"/>
+         </artifact>
+         <artifact name="ui-test-release.aar">
+            <sha256 value="14aa565f814243c88e2fba3dddeb75f45d558483e49709aae27aa8d41b569bc7" origin="Google Maven ui-test-android-1.7.6.aar.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test-junit4" version="1.7.6">
+         <artifact name="ui-test-junit4-1.7.6.module">
+            <sha256 value="519ea8e9ed02224d61a7b2423328c529d4243efb14d034803fbdb392ccaa27fd" origin="Google Maven ui-test-junit4-1.7.6.module.sha256"/>
+         </artifact>
+         <artifact name="ui-test-junit4-metadata-1.7.6.jar">
+            <sha256 value="71d3b81d23a8350c7cbb8a6b6773ed3901c849bb2405fa9a7c47fddf35c5336e" origin="Google Maven ui-test-junit4-1.7.6.jar.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test-junit4-android" version="1.7.6">
+         <artifact name="ui-test-junit4-android-1.7.6.module">
+            <sha256 value="a734cfdf871053c2fa95e3550c8d212712a430babe09ba7682decd5873e7e72f" origin="Google Maven ui-test-junit4-android-1.7.6.module.sha256"/>
+         </artifact>
+         <artifact name="ui-test-junit4-release.aar">
+            <sha256 value="dabad805dc934c57755aab07c659cbeb7af2eb6310b9944381f8e6339a024128" origin="Google Maven ui-test-junit4-android-1.7.6.aar.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test-manifest" version="1.7.6">
+         <artifact name="ui-test-manifest-1.7.6.aar">
+            <sha256 value="95fcd7bcde2caead4ae9a88faeef2d75c80621f894d8aaa22632ad084ad693a0" origin="Google Maven ui-test-manifest-1.7.6.aar.sha256"/>
+         </artifact>
+         <artifact name="ui-test-manifest-1.7.6.module">
+            <sha256 value="6a32e1b750272d7c67f665f871337adaa36956dd0edd802cc4ea1d6c63d433ed" origin="Google Maven ui-test-manifest-1.7.6.module.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test" name="annotation" version="1.0.1">
+         <artifact name="annotation-1.0.1.aar">
+            <sha256 value="c0754928effe1968c3a9a7b55d1dfc7ceb1e1e7c9f3f09f98afd42431f712492" origin="Google Maven annotation-1.0.1.aar.sha256"/>
+         </artifact>
+         <artifact name="annotation-1.0.1.pom">
+            <sha256 value="39e978b32726354a67ea6efe8535ab6579f4760fd579c9deaacb347b0bff0c3e" origin="Google Maven annotation-1.0.1.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test" name="core" version="1.6.1">
+         <artifact name="core-1.6.1.aar">
+            <sha256 value="7a7af31c21785ddb7c4319c838847e6d4d9b5bb531f3a951481ec3b98780bf51" origin="Google Maven core-1.6.1.aar.sha256"/>
+         </artifact>
+         <artifact name="core-1.6.1.pom">
+            <sha256 value="44d102e5879664a4a4e1006881f2e6d886af99db362d20cb9a659d997b32464b" origin="Google Maven core-1.6.1.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test" name="monitor" version="1.7.1">
+         <artifact name="monitor-1.7.1.pom">
+            <sha256 value="41cebc18bbfee1fef5c0c06aaa1e3cb74658bc25bd720c80719d087da0ad02e7" origin="Google Maven monitor-1.7.1.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test" name="monitor" version="1.7.2">
+         <artifact name="monitor-1.7.2.aar">
+            <sha256 value="868cc120d10d024b886fa157e1e1eaee0e6a8e5d55e7f765ef41d8fc0fea775b" origin="Google Maven monitor-1.7.2.aar.sha256"/>
+         </artifact>
+         <artifact name="monitor-1.7.2.pom">
+            <sha256 value="388fe58cf6062ffcce209853ac5c006d1d6efee9ba76b16fabfb45a7f26521ce" origin="Google Maven monitor-1.7.2.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test" name="runner" version="1.6.2">
+         <artifact name="runner-1.6.2.aar">
+            <sha256 value="d8eac6d9864f432b15962b2c2739a7b31685c87777364ac97323c9e4b2c94744" origin="Google Maven runner-1.6.2.aar.sha256"/>
+         </artifact>
+         <artifact name="runner-1.6.2.pom">
+            <sha256 value="e6abf0cb643a79f3e120b3d6a03dd8906f8d6a9edb73cfbb7a64048d073a4f16" origin="Google Maven runner-1.6.2.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test.espresso" name="espresso-core" version="3.5.0">
+         <artifact name="espresso-core-3.5.0.aar">
+            <sha256 value="34b0493f4e002f205d961e562add0c0c31bb0acc657e89d89d4b188ac13f242c" origin="Google Maven espresso-core-3.5.0.aar.sha256"/>
+         </artifact>
+         <artifact name="espresso-core-3.5.0.pom">
+            <sha256 value="9e672028617979dab465678efdd1650b53c929634c399b1f5fef28252483684d" origin="Google Maven espresso-core-3.5.0.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test.espresso" name="espresso-idling-resource" version="3.5.0">
+         <artifact name="espresso-idling-resource-3.5.0.aar">
+            <sha256 value="84fb8e2f5eda937771bee28582f5d2cfa61b0e9438d02041ca61b81e3dac3c87" origin="Google Maven espresso-idling-resource-3.5.0.aar.sha256"/>
+         </artifact>
+         <artifact name="espresso-idling-resource-3.5.0.pom">
+            <sha256 value="109eec25d79146122fcdaea91d27ab6e437ccd1aec54eb8e4ac23b23f4011deb" origin="Google Maven espresso-idling-resource-3.5.0.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test.ext" name="junit" version="1.2.1">
+         <artifact name="junit-1.2.1.aar">
+            <sha256 value="7b146a73c545b983430d2fae0081df67c76722c19a9abd2904e131696a8c5b20" origin="Google Maven junit-1.2.1.aar.sha256"/>
+         </artifact>
+         <artifact name="junit-1.2.1.pom">
+            <sha256 value="983e474e47aafea0d078c4bd0b72aab1a292aceac198856371a02e1e1cb51751" origin="Google Maven junit-1.2.1.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.test.services" name="storage" version="1.5.0">
+         <artifact name="storage-1.5.0.aar">
+            <sha256 value="d59621845cff5ff5e8a6906445ef1b2d83624d796cbfad9a52e86a3ab42f8c48" origin="Google Maven storage-1.5.0.aar.sha256"/>
+         </artifact>
+         <artifact name="storage-1.5.0.pom">
+            <sha256 value="81aa4b6bacb955c15edbe9bb2ed600b7e97d2c094b0369f4eec86eca3b23465d" origin="Google Maven storage-1.5.0.pom.sha256"/>
+         </artifact>
+      </component>
+      <component group="com.google.code.findbugs" name="jsr305" version="2.0.2">
+         <artifact name="jsr305-2.0.2.jar">
+            <sha1 value="516c03b21d50a644d538de0f0369c620989cd8f0" origin="Maven Central jsr305-2.0.2.jar.sha1"/>
+         </artifact>
+         <artifact name="jsr305-2.0.2.pom">
+            <sha1 value="ed5bb13e272d9233e2345a340345d89cac22af41" origin="Maven Central jsr305-2.0.2.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="com.squareup" name="javawriter" version="2.1.1">
+         <artifact name="javawriter-2.1.1.jar">
+            <sha1 value="67ff45d9ae02e583d0f9b3432a5ebbe05c30c966" origin="Maven Central javawriter-2.1.1.jar.sha1"/>
+         </artifact>
+         <artifact name="javawriter-2.1.1.pom">
+            <sha1 value="96cec80cd5523edeb350e3aaede11430cef7be55" origin="Maven Central javawriter-2.1.1.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="org.hamcrest" name="hamcrest-integration" version="1.3">
+         <artifact name="hamcrest-integration-1.3.jar">
+            <sha1 value="5de0c73fef18917cd85d0ab70bb23818685e4dfd" origin="Maven Central hamcrest-integration-1.3.jar.sha1"/>
+         </artifact>
+         <artifact name="hamcrest-integration-1.3.pom">
+            <sha1 value="6175ef91dd87a6d909f7442f0a421acd227996b9" origin="Maven Central hamcrest-integration-1.3.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="org.hamcrest" name="hamcrest-library" version="1.3">
+         <artifact name="hamcrest-library-1.3.jar">
+            <sha1 value="4785a3c21320980282f9f33d0d1264a69040538f" origin="Maven Central hamcrest-library-1.3.jar.sha1"/>
+         </artifact>
+         <artifact name="hamcrest-library-1.3.pom">
+            <sha1 value="8e2a1dd4d5ba590c7a904209f1f40f66d9349ee9" origin="Maven Central hamcrest-library-1.3.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-test" version="1.7.3">
+         <artifact name="kotlinx-coroutines-test-1.7.3.module">
+            <sha256 value="8c453215b4671a458fa4f2026e70b40807b7cf8d40605d028e522acc2747372c" origin="Maven Central kotlinx-coroutines-test-1.7.3.module.sha256"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-test-metadata-1.7.3.jar">
+            <sha256 value="2ddfad185b7cc7e3a2e4707c916525d37ce62cf6572ad5fcac2b9f4ba70e010a" origin="Maven Central kotlinx-coroutines-test-1.7.3.jar.sha256"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-test" version="1.8.1">
+         <artifact name="kotlinx-coroutines-test-1.8.1.module">
+            <sha256 value="a1cee2dab296c13b78ec1c060e18fe40334a440c8a077e90cca6de72527d8cde" origin="Maven Central kotlinx-coroutines-test-1.8.1.module.sha256"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-test-jvm" version="1.7.3">
+         <artifact name="kotlinx-coroutines-test-jvm-1.7.3.module">
+            <sha256 value="505008736a6cfab649f81db603eee3b2f828f5d877712a38939efdd5f1fc5170" origin="Maven Central kotlinx-coroutines-test-jvm-1.7.3.module.sha256"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-test-jvm" version="1.8.1">
+         <artifact name="kotlinx-coroutines-test-jvm-1.8.1.jar">
+            <sha256 value="c4ef1deb31be3f81ed82ecf237220cc95886868a7ec527a418599dfff159dedb" origin="Maven Central kotlinx-coroutines-test-jvm-1.8.1.jar.sha256"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-test-jvm-1.8.1.module">
+            <sha256 value="fb08fc257c900433d2df997bd6c29e049cd9f7bf541c0b776180e0998241f576" origin="Maven Central kotlinx-coroutines-test-jvm-1.8.1.module.sha256"/>
          </artifact>
       </component>
    </components>

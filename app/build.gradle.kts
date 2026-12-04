@@ -21,6 +21,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val buildDate = SimpleDateFormat("yyyy-MM-dd").apply {
             timeZone = TimeZone.getTimeZone("UTC")
@@ -112,4 +113,10 @@ dependencies {
     implementation(libs.eddsa)
     implementation(libs.slf4j.simple)
     debugImplementation(libs.androidx.ui.tooling)
+    // The emulator walk (BUILD_GATE.md): WalkTest and its runner.
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
