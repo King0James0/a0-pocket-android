@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
@@ -41,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -62,10 +66,14 @@ internal fun FullScreen(onClose: () -> Unit, content: @Composable BoxScope.() ->
     // bar's heights are read here, in the screen's composition, and kept clear at the dialog's bottom.
     val bottom = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
         WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // In landscape the phone's buttons sit on a side: the X keeps clear of them (MEASURED on the emulator with
+    // 3-button navigation: the X sat on the bar)
+    val side = WindowInsets.navigationBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val end = side.calculateEndPadding(LocalLayoutDirection.current)
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Box(Modifier.fillMaxSize().padding(bottom = bottom)) { content() }
-            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(end = end).padding(8.dp)) {
                 Icon(Icons.Outlined.Close, contentDescription = "Close", tint = Color.White)
             }
         }

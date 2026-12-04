@@ -2,11 +2,8 @@ package io.github.king0james0.a0pocket.ui.chats
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.camera.core.CameraSelector
 import androidx.camera.video.FileOutputOptions
@@ -22,6 +19,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -47,6 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -60,9 +68,8 @@ import java.io.File
  * checkmark seemed dead for about 3 s after a 1-minute video (MEASURED on his phone: the same wait with and without
  * an output file, so it is inside that camera app). Here a recording stops on one tap, "Saving..." shows while
  * the file is closed, and the video attaches. It stops by itself at 480 MB, under the plugin's 500 MB (1080p is
- * about 2.5 MB a second, MEASURED on a phone: about 3 minutes). The screen keeps its orientation while this is open,
- * because a turn rebuilds the app's screen and would end the recording; the video itself still comes out the right
- * way up, as the camera follows the phone's motion sensor. Sound is recorded when the microphone is allowed.
+ * about 2.5 MB a second, MEASURED on a phone: about 3 minutes). The screen turns with the phone and the recording
+ * goes on (the manifest keeps a turn from rebuilding the screen). Sound is recorded when the microphone is allowed.
  */
 @SuppressLint("MissingPermission")
 @Composable
@@ -78,16 +85,16 @@ fun CameraRecorder(onDone: (File) -> Unit, onClose: () -> Unit) {
     var bytes by remember { mutableLongStateOf(0L) }
 
     DisposableEffect(owner) {
-        val activity = context.activity()
-        val before = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
         controller.bindToLifecycle(owner)
         onDispose {
-            recording?.stop()                       // closed while recording: the file is left out (see finish)
+            recording?.stop()                       // gone while recording (the app closed): the file is left out
             controller.unbind()
-            if (before != null) activity.requestedOrientation = before
         }
     }
+    // The phone's own buttons sit on any side once the phone turns (James's phone: on the right in landscape, where
+    // the switch-camera button was hit as Back). The dialog reads no insets itself (FullScreen), so they are read here.
+    val bars = WindowInsets.navigationBars.union(WindowInsets.displayCutout).asPaddingValues()
+    val dir = LocalLayoutDirection.current
 
     fun start() {
         val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "video-${System.currentTimeMillis()}.mp4")
@@ -114,11 +121,21 @@ fun CameraRecorder(onDone: (File) -> Unit, onClose: () -> Unit) {
         }
     }
 
-    FullScreen(onClose = { if (!saving) onClose() }) {
+    // Back or X while recording keeps the video (it stops, saves and attaches; its chip's X removes it): a lost
+    // 1-minute video is worse than one to remove (James, 2026-12-04).
+    FullScreen(onClose = { recording?.let { if (!saving) { saving = true; it.stop() } } ?: run { if (!saving) onClose() } }) {
+        // In landscape the dialog keeps out of the camera-hole side, so a strip of the chat showed (James's screenshot)
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.attributes = window?.attributes?.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
         AndroidView(modifier = Modifier.fillMaxSize(), factory = {
             PreviewView(it).apply { this.controller = controller }
         })
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 24.dp),
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .padding(start = bars.calculateStartPadding(dir), end = bars.calculateEndPadding(dir), bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val label = when {
                 saving -> "Saving..."
@@ -153,10 +170,4 @@ fun CameraRecorder(onDone: (File) -> Unit, onClose: () -> Unit) {
             }
         }
     }
-}
-
-private tailrec fun Context.activity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.activity()
-    else -> null
 }
