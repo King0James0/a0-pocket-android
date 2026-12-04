@@ -110,9 +110,13 @@ object ChatsHub {
         try {
             if (size > PocketApi.MAX_UPLOAD)
                 throw PocketApiException(413, "body_too_large", "${f.name} is larger than 500 MB, the most a file can be.")
-            api().attachmentUpload(contextId, f.name, size) {
+            val name = api().attachmentUpload(contextId, f.name, size) {
                 copy?.inputStream() ?: r.openInputStream(f.uri) ?: throw java.io.FileNotFoundException(f.name)
             }.name
+            if (f.mime?.startsWith("video/") == true) withContext(Dispatchers.IO) {   // the still from the phone's own copy
+                VideoStill.save(context, contextId, name) { m -> copy?.let { m.setDataSource(it.path) } ?: m.setDataSource(context, f.uri) }
+            }
+            name
         } finally {
             copy?.delete()
         }
@@ -120,15 +124,28 @@ object ChatsHub {
 
     private val fetching = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
 
+    private fun downloaded(context: Context, contextId: String, name: String) =
+        File(context.cacheDir, "downloads/$contextId/${name.substringAfterLast('/')}")
+
+    /** A video's first-frame picture ([VideoStill]), or null: the video itself is not downloaded for it. */
+    suspend fun still(context: Context, contextId: String, name: String): File? = withContext(Dispatchers.IO) {
+        runCatching {
+            VideoStill.get(context, contextId, name, downloaded(context, contextId, name), http) {
+                api().attachmentRequest(contextId, name)
+            }
+        }.getOrNull()
+    }
+
     /**
      * Fetches one attachment into the shared cache folder and returns the file (for a picture, a sound or Open).
      * The bytes go to a `.part` file that is renamed when complete, and a second fetch of the same file waits for
      * the first: before, a tap on Play during the video bubble's own fetch got the half-written file (MEASURED on
      * the emulator with a 282 MB video: the player's FileDataSourceException).
      */
-    suspend fun fetch(context: Context, contextId: String, name: String): File = withContext(Dispatchers.IO) {
-        val dir = File(context.cacheDir, "downloads/$contextId").apply { mkdirs() }
-        val file = File(dir, name.substringAfterLast('/'))
+    suspend fun fetch(context: Context, contextId: String, name: String,
+                      progress: (got: Long, total: Long) -> Unit = { _, _ -> }): File = withContext(Dispatchers.IO) {
+        val file = downloaded(context, contextId, name)
+        val dir = file.parentFile!!.apply { mkdirs() }
         fetching.getOrPut(file.path) { Mutex() }.withLock {
             if (!file.exists() || file.length() == 0L) {
                 val part = File(dir, file.name + ".part")
@@ -136,7 +153,22 @@ object ChatsHub {
                     http.newCall(api().attachmentRequest(contextId, name)).execute().use { r ->
                         if (r.code == 404) throw PocketApiException(404, "not_found", "This file is no longer on the server.")  // B17
                         if (!r.isSuccessful) throw PocketApiException(r.code, "http_${r.code}", "The server answered ${r.code}.")
-                        part.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+                        val total = r.body!!.contentLength()
+                        r.body!!.byteStream().use { input ->
+                            part.outputStream().use { out ->
+                                val buf = ByteArray(64 * 1024)
+                                var got = 0L
+                                var told = -1L
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    out.write(buf, 0, n)
+                                    got += n
+                                    if (got - told >= 512 * 1024) { progress(got, total); told = got }
+                                }
+                                progress(got, total)
+                            }
+                        }
                     }
                     if (!part.renameTo(file)) throw PocketApiException(0, "no_space", "This file cannot be saved on the phone.")
                 } finally {

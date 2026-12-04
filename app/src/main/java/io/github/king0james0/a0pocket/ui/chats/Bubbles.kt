@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -124,47 +125,86 @@ private fun Picture(contextId: String, name: String) {
     }
 }
 
-/** A voice note or a video opens the full-screen player; the file is fetched on the first tap. */
+/** How far a download is: bytes so far and the file's size (-1 when the server did not say). */
+private data class Loading(val got: Long, val total: Long)
+
+/**
+ * A voice note or a video opens the full-screen player. The file downloads on the first tap only (James,
+ * 2026-12-04), and [content] gets the download's progress to show; a second tap while it runs does nothing.
+ */
 @Composable
 private fun Played(contextId: String, name: String, onOpen: @Composable (File, () -> Unit) -> Unit,
-                   content: @Composable (tap: () -> Unit) -> Unit) {
+                   content: @Composable (tap: () -> Unit, loading: Loading?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var file by remember(name) { mutableStateOf<File?>(null) }
-    content {
-        scope.launch {
-            runCatching { ChatsHub.fetch(context, contextId, name) }
+    var loading by remember(name) { mutableStateOf<Loading?>(null) }
+    content({
+        if (loading == null) scope.launch {
+            loading = Loading(0, -1)
+            runCatching { ChatsHub.fetch(context, contextId, name) { got, total -> loading = Loading(got, total) } }
                 .onSuccess { file = it }
                 .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }   // B17
+            loading = null
         }
-    }
+    }, loading)
     file?.let { f -> onOpen(f) { file = null } }
+}
+
+/** A bar and "12 of 282 MB" while a file downloads. */
+@Composable
+private fun Progress(loading: Loading, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val track = color.copy(alpha = 0.3f)
+        if (loading.total > 0) LinearProgressIndicator(progress = { loading.got.toFloat() / loading.total },
+            modifier = Modifier.fillMaxWidth(), color = color, trackColor = track)
+        else LinearProgressIndicator(Modifier.fillMaxWidth(), color = color, trackColor = track)
+        val mb = { b: Long -> if (b < 10L * 1024 * 1024) "%.1f".format(b / 1048576.0) else (b / 1048576).toString() }
+        Text(if (loading.total > 0) "Downloading ${mb(loading.got)} of ${mb(loading.total)} MB" else "Downloading ${mb(loading.got)} MB",
+            style = MaterialTheme.typography.labelSmall, color = color)
+    }
 }
 
 @Composable
 private fun Sound(contextId: String, name: String, onAccent: Boolean) {
     val c = LocalPocket.current
-    Played(contextId, name, onOpen = { f, close -> PlayerViewer(f, sound = true, onClose = close) }) { tap ->
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = tap, modifier = Modifier.size(PocketSize.touch)) {
-                Icon(Icons.Outlined.PlayArrow, contentDescription = "Play the voice note", tint = if (onAccent) c.onAccent else c.accent)
+    val tint = if (onAccent) c.onAccent else c.text
+    Played(contextId, name, onOpen = { f, close -> PlayerViewer(f, sound = true, onClose = close) }) { tap, loading ->
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = tap, modifier = Modifier.size(PocketSize.touch)) {
+                    Icon(Icons.Outlined.PlayArrow, contentDescription = "Play the voice note", tint = if (onAccent) c.onAccent else c.accent)
+                }
+                Text("Voice note", style = MaterialTheme.typography.labelMedium, color = tint)
             }
-            Text("Voice note", style = MaterialTheme.typography.labelMedium, color = if (onAccent) c.onAccent else c.text)
+            loading?.let { Progress(it, tint, Modifier.widthIn(max = 220.dp).padding(start = 12.dp, bottom = 4.dp)) }
         }
     }
 }
 
-/** A video: its first frame (Coil's VideoFrameDecoder, A0PocketApplication) under a play sign. */
+/**
+ * A video: its first frame ([ChatsHub.still], a few MB of the file at most) under a play sign, or a video sign
+ * and the file's name when no frame can be made. The video downloads only on Play, with a progress bar.
+ */
 @Composable
 private fun Video(contextId: String, name: String) {
     val context = LocalContext.current
     var still by remember(name) { mutableStateOf<File?>(null) }
-    LaunchedEffect(name) { still = runCatching { ChatsHub.fetch(context, contextId, name) }.getOrNull() }
-    Played(contextId, name, onOpen = { f, close -> PlayerViewer(f, sound = false, onClose = close) }) { tap ->
+    LaunchedEffect(name) { still = ChatsHub.still(context, contextId, name) }
+    Played(contextId, name, onOpen = { f, close -> PlayerViewer(f, sound = false, onClose = close) }) { tap, loading ->
         Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(PocketSize.control))
             .background(Color.Black).clickable(onClick = tap), contentAlignment = Alignment.Center) {
-            still?.let { AsyncImage(model = it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+            val s = still
+            if (s != null) AsyncImage(model = s, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            else Column(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalAlignment = Alignment.Start) {
+                Icon(Icons.Outlined.Videocam, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(28.dp))
+                Text(name.substringAfter('_'), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
+            }
             Icon(Icons.Outlined.PlayCircle, contentDescription = "Play the video", tint = Color.White, modifier = Modifier.size(56.dp))
+            loading?.let {
+                Progress(it, Color.White, Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 12.dp, vertical = 8.dp))
+            }
         }
     }
 }
