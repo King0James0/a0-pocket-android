@@ -18,6 +18,7 @@ object ConfigManager {
     private const val K_SSH_USER = "ssh_user"
     private const val K_SSH_PORT = "ssh_port"
     private const val K_THEME_MODE = "theme_mode"
+    private const val K_NEW_ITEM_SOUND = "new_item_sound"
 
     // Empty = no chat selected. Previously a default chat auto-opened
     // a default chat on every launch (#6). Now the user picks/creates one
@@ -57,6 +58,7 @@ object ConfigManager {
         _userAvatarPath.value = prefs.getString(K_USER_AVATAR_PATH, null)
         _autoStartOnBoot.value = prefs.getBoolean(K_AUTO_START_ON_BOOT, false)
         _themeMode.value = ThemeMode.of(prefs.getString(K_THEME_MODE, null))
+        _newItemSound.value = prefs.getBoolean(K_NEW_ITEM_SOUND, true)
     }
 
     /** Light, dark, or as the phone (A9). An unknown stored value reads as SYSTEM, so it cannot lock anyone out. */
@@ -139,6 +141,16 @@ object ConfigManager {
     var composingNewChat: Boolean
         get() = _composingNewChat.value
         set(value) { _composingNewChat.value = value }
+
+    /** B4 (James's O3): a new what-is-new item plays the phone's notification sound while the app is open. ON by default. */
+    private val _newItemSound = MutableStateFlow(true)
+    val newItemSoundFlow: StateFlow<Boolean> = _newItemSound
+    var newItemSound: Boolean
+        get() = _newItemSound.value
+        set(value) {
+            prefs.edit().putBoolean(K_NEW_ITEM_SOUND, value).apply()
+            _newItemSound.value = value
+        }
 
     var demoMode: Boolean
         get() = _demoMode.value

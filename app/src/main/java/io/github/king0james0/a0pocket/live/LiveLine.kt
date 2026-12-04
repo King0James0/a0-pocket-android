@@ -18,6 +18,8 @@ import kotlinx.coroutines.selects.select
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -156,6 +158,13 @@ class LiveLine(
     private fun event(name: String, data: JsonElement?) {
         if (name != "a0pocket") return                         // Agent Zero's own events share the namespace
         val payload = runCatching { data?.jsonObject?.get("data")?.jsonObject }.getOrNull() ?: return
+        if (payload["type"]?.jsonPrimitive?.content == "inbox") {            // no context_id: never dropped (CONTRACT 1.1)
+            val unread = payload["unread"]?.jsonPrimitive?.intOrNull ?: return
+            val newestId = payload["newest_id"]?.jsonPrimitive?.longOrNull ?: return
+            val a = api() ?: return
+            scope.launch { inbox.onPush(a, unread, newestId) }
+            return
+        }
         val want = subscription?.get("context_id")?.jsonPrimitive?.content
         if (payload["context_id"]?.jsonPrimitive?.content != want) return
         _events.tryEmit(payload)

@@ -109,4 +109,20 @@ class LiveLineTest {
         assertEquals(listOf(JsonPrimitive("A").toString()), got)
         job.cancel(); l.stop()
     }
+
+    @Test
+    fun anInboxEventReadsTheListAndIsNotAChatEvent() = runBlocking {    // B3/B4 (CONTRACT 1.1); CONTROL: 1 read at open
+        val l = line(5_000)
+        l.onForeground(); until { l.state.value == LineState.Live }
+        l.subscribe("A", "g", 3)
+        val got = mutableListOf<String>()
+        val job = launch { l.events.collect { got += it.toString() } }
+        fun reads() = fake.seen.count { it.url.encodedPath.endsWith("/inbox_list") }
+        assertEquals(1, reads())
+        sock!!.push(buildJsonObject { put("type", "inbox"); put("unread", 5); put("newest_id", 9) })
+        until { reads() == 2 }
+        delay(50)
+        assertEquals(emptyList<String>(), got)
+        job.cancel(); l.stop()
+    }
 }

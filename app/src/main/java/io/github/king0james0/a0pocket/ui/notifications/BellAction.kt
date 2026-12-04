@@ -1,6 +1,12 @@
 package io.github.king0james0.a0pocket.ui.notifications
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -34,13 +40,28 @@ import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
 @Composable
 fun BellAction() {
     val unread by Live.inbox.unread.collectAsStateWithLifecycle()
+    // B4: a NEW item rings the bell: a short swing like a ringing bell (about 0.8 s)
+    val swing = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        Live.inbox.rings.collect {
+            swing.snapTo(0f)
+            swing.animateTo(0f, keyframes {
+                durationMillis = 800
+                18f at 80; -16f at 200; 12f at 320; -9f at 440; 5f at 560; -2f at 680
+            })
+        }
+    }
 
     Box(modifier = Modifier.padding(end = 4.dp)) {
         IconButton(onClick = { Live.inbox.show() }) {
             Icon(
                 imageVector = Icons.Outlined.Notifications,
                 contentDescription = WhatsNewText.badge(unread)?.let { "What is new, $it unread" } ?: "What is new",
-                tint = A0PocketColors.TextPrimary
+                tint = A0PocketColors.TextPrimary,
+                modifier = Modifier.graphicsLayer {
+                    rotationZ = swing.value
+                    transformOrigin = TransformOrigin(0.5f, 0.1f)        // it swings from its top, as a bell does
+                }
             )
         }
         val label = WhatsNewText.badge(unread)

@@ -2,7 +2,10 @@ package io.github.king0james0.a0pocket.inbox
 
 import io.github.king0james0.a0pocket.api.PocketApi
 import io.github.king0james0.a0pocket.api.models.PocketInboxRow
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
@@ -19,6 +22,12 @@ class InboxRepository(private val api: () -> PocketApi? = { null }) {
     private val _open = MutableStateFlow(false)
     val open: StateFlow<Boolean> = _open
 
+    private val _rings = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /** One item per push that brought a NEW unread row: the bell shakes and the sound plays (B4). */
+    val rings: SharedFlow<Unit> = _rings
+    /** The newest row id this phone has read from the server; null until a read worked. */
+    private var newest: Long? = null
+
     fun show() { _open.value = true }
     fun hide() { _open.value = false }
 
@@ -26,6 +35,20 @@ class InboxRepository(private val api: () -> PocketApi? = { null }) {
         val page = api.inboxList()
         _items.value = page.items
         _unread.value = page.unread
+        newest = maxOf(newest ?: 0, page.items.maxOfOrNull { it.id } ?: 0)
+    }
+
+    /**
+     * The socket's `inbox` event (CONTRACT 1.1). A newer row than the newest this phone has seen reads the list
+     * and rings when one of the new rows is unread; a changed count alone reads the list quietly. Before the
+     * first good read there is nothing to compare with, so it reads quietly.
+     */
+    suspend fun onPush(api: PocketApi, unread: Int, newestId: Long) {
+        val known = newest
+        if (known != null && newestId <= known && unread == _unread.value) return
+        runCatching { refresh(api) }.onSuccess {
+            if (known != null && newestId > known && _items.value.any { it.id > known && !it.read }) _rings.tryEmit(Unit)
+        }
     }
 
     suspend fun reload() = call { refresh(it) }

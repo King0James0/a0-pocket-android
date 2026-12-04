@@ -12,6 +12,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.demo.DemoServer
+import io.github.king0james0.a0pocket.inbox.Chime
 import io.github.king0james0.a0pocket.pairing.ServerStore
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.util.LogCollector
@@ -40,6 +41,14 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = Live.line.onNetworkAvailable()
             })
+
+        // B4: a new what-is-new item while the app is open plays the phone's notification sound (Settings switch).
+        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+            Live.inbox.rings.collect {
+                if (ConfigManager.newItemSound) Chime.play(this@A0PocketApplication)
+                else LogCollector.i("Chime", "new item: sound is off in Settings")
+            }
+        }
 
         // Demo mode (A10): the paired server is the in-app demo. No download: the demo needs no network.
         if (ConfigManager.demoMode) DemoServer.attach()

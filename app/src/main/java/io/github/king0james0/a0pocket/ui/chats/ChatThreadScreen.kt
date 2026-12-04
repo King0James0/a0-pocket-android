@@ -33,6 +33,7 @@ import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.chats.Queued
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
+import io.github.king0james0.a0pocket.ui.notifications.BellAction
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
 import kotlinx.coroutines.launch
@@ -80,7 +81,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
     val c = LocalPocket.current
     val scope = rememberCoroutineScope()
     if (contextId == null) {
-        A0PocketScaffold(title = "New chat", onMenu = onMenu) { pad ->
+        A0PocketScaffold(title = "New chat", onMenu = onMenu, actions = { BellAction() }) { pad ->
             Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding())) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text("Type a message to start this chat.", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge)
@@ -112,6 +113,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                 Icon(Icons.Outlined.Stop, contentDescription = "Stop", tint = c.danger)
             }
         }
+        BellAction()                                                // B5: the bell in the open chat, top right
     }) { pad ->
         // the frame's side space is left out here: the list and the composer keep only their own 4 dp
         Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding())) {

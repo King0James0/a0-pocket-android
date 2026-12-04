@@ -14,7 +14,13 @@ object WhatsNewText {
     }
 
     fun kind(row: PocketInboxRow): String = when (row.kind) {
-        "reply" -> "Reply"
+        "alert" -> when (row.level) {
+            "error" -> "Error"
+            "warning" -> "Warning"
+            "success" -> "Done"
+            else -> "Info"
+        }
+        "reply" -> "Reply"                                       // plugin 0.1.x still sends these
         "task_result" -> "Task result"
         "task_no_result" -> "Task ended with no result"
         else -> row.kind

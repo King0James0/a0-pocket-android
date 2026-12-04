@@ -84,6 +84,8 @@ data class PocketInboxRow(
     val preview: String,
     @SerialName("created_at") val createdAt: Double,
     val read: Boolean,
+    /** 1.1: Agent Zero's bell type on an `alert` row (info, success, warning, error); null on every other row. */
+    val level: String? = null,
 )
 
 @Serializable

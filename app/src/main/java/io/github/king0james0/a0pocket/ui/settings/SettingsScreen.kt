@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +67,7 @@ fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> U
         ) {
             ServerCard(viewModel, onForgotten)
             LookCard()
+            AlertsCard()
             TargetCard(viewModel::saveTarget)
             ProfileCard()
             PocketCard(modifier = Modifier.fillMaxWidth()) {
@@ -139,6 +143,22 @@ private fun LookCard() {
             ThemeMode.entries.forEach { m ->
                 FilterChip(selected = mode == m, onClick = { ConfigManager.themeMode = m }, label = { Text(SettingsText.mode(m)) })
             }
+        }
+    }
+}
+
+/** B4: the sound for a new what-is-new item (James's O3: the phone's own sound, ON by default). */
+@Composable
+private fun AlertsCard() {
+    val sound by ConfigManager.newItemSoundFlow.collectAsStateWithLifecycle()
+    PocketCard(modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Title("Sound for new items", "While the app is open, a new alert or task result plays the phone's " +
+                    "notification sound. Silent mode keeps it quiet.")
+            }
+            Switch(checked = sound, onCheckedChange = { ConfigManager.newItemSound = it },
+                modifier = Modifier.semantics { contentDescription = "Sound for new items" })
         }
     }
 }

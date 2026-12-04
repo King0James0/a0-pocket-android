@@ -130,7 +130,12 @@ private fun InboxRow(row: PocketInboxRow, onTap: () -> Unit, onDelete: () -> Uni
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text("${WhatsNewText.kind(row)} · ${WhatsNewText.ago(row.createdAt, now)}",
-                    color = A0PocketColors.TextSecondary, fontSize = 12.sp)
+                    color = when (row.level) {                    // an alert's kind line in its level's colour
+                        "error" -> A0PocketColors.Error
+                        "warning" -> A0PocketColors.Warning
+                        "success" -> A0PocketColors.Success
+                        else -> A0PocketColors.TextSecondary
+                    }, fontSize = 12.sp)
                 Text(row.title, color = A0PocketColors.TextPrimary, fontSize = 15.sp,
                     fontWeight = if (row.read) FontWeight.Normal else FontWeight.SemiBold, maxLines = 2)
                 if (row.preview.isNotBlank()) {

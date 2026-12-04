@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.king0james0.a0pocket.api.models.ChatContext
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
+import io.github.king0james0.a0pocket.ui.notifications.BellAction
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
 
 /**
@@ -211,6 +212,7 @@ fun ChatHistoryScreen(
                     tint = A0PocketColors.Primary,
                 )
             }
+            BellAction()                                            // B5: the bell on the Chats list too
         },
     ) { pad ->
         LazyColumn(
