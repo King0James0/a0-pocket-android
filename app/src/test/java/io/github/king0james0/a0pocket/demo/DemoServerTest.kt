@@ -24,6 +24,7 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArrayList
 
 /** A10: every screen's routes answer in demo mode, through the REAL client; a real server is never answered. */
 class DemoServerTest {
@@ -83,8 +84,8 @@ class DemoServerTest {
 
     @Test
     fun aSentMessageGetsAReplyOverTheSocketThatStartsWithReplace() = runBlocking {
-        val events = Collections.synchronizedList(mutableListOf<JsonObject>())
-        val acks = mutableListOf<JsonElement?>()
+        val events = CopyOnWriteArrayList<JsonObject>()          // the demo appends from another thread while the test reads
+        val acks = CopyOnWriteArrayList<JsonElement?>()
         val s = DemoServer.socket(object : LiveSocket.Listener {
             override fun onConnected() {}
             override fun onEvent(name: String, data: JsonElement?) { if (name == "a0pocket") events += data!!.jsonObject["data"]!!.jsonObject }

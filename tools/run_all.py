@@ -2,9 +2,9 @@
 
   python tools/run_all.py
 
-1. The JVM unit tests: `gradlew testDebugUnitTest --rerun` (`--rerun` so an up-to-date task cannot
-   hand back an old result). FAILS CLOSED when the test reports name 0 tests: a suite that ran
-   nothing proves nothing.
+1. The JVM unit tests: `gradlew --no-daemon testDebugUnitTest --rerun` (`--rerun` so an up-to-date task cannot
+   hand back an old result; `--no-daemon` so no Gradle daemon is left running). FAILS CLOSED when the test
+   reports name 0 tests: a suite that ran nothing proves nothing.
 2. The sweep's planted control (tools/smoke_opsec_sweep.py).
 3. The opsec sweep over the tracked and untracked-not-ignored files (tools/opsec_sweep.py; it needs
    A0POCKET_SWEEP_TERMS, or exits 2).
@@ -26,7 +26,7 @@ RESULTS = os.path.join(ROOT, "app", "build", "test-results", "testDebugUnitTest"
 def unit_tests() -> tuple[bool, str]:
     gradlew = os.path.join(ROOT, "gradlew.bat" if os.name == "nt" else "gradlew")
     shutil.rmtree(RESULTS, ignore_errors=True)
-    rc = subprocess.run([gradlew, "testDebugUnitTest", "--rerun", "--console=plain"], cwd=ROOT, timeout=1800).returncode
+    rc = subprocess.run([gradlew, "--no-daemon", "testDebugUnitTest", "--rerun", "--console=plain"], cwd=ROOT, timeout=1800).returncode
     tests = failures = 0
     for f in glob.glob(os.path.join(RESULTS, "TEST-*.xml")):
         suite = ET.parse(f).getroot()
