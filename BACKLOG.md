@@ -9,10 +9,10 @@ Known gaps, each with the bar that closes it. Newest first.
 - **"Forget this server" wraps to two lines at font scale 1.3** on the Settings screen (seen on the
   emulator, Stage 11). It is readable and it works. Bar: the button text fits one line at font scale
   1.3, or the two buttons stack.
-- **Three comments still name the removed A0PocketService.** `chat/ChatRepository.kt:51`,
-  `service/NotificationHelper.kt:14` and `ui/main/MainScaffold.kt:98` describe a service that left at
-  Stage 7 (the fourth left with `NotificationsRepository.kt` at Stage 11). Bar: no comment in `app/src`
-  names a class that no longer exists, checked when the old chat and notification code is removed.
+- **One comment still names the removed A0PocketService.** `service/NotificationHelper.kt:14`
+  describes a service that left at Stage 7 (the other three left with their code at Stages 11 and 12).
+  Bar: no comment in `app/src` names a class that no longer exists, checked when the old notification
+  code is removed.
 - **The chat screens are not yet seen on a phone.** They need a paired server, so their phone check
   (both modes, font scale 1.3, 200 messages, a queued and a steered message) runs once against a
   throwaway Agent Zero at Stage 12b, with the other server checks. Bar: that run's screenshots and
