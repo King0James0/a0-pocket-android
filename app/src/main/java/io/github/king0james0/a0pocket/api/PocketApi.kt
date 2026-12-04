@@ -172,12 +172,19 @@ class PocketApi(
     private suspend fun <T> post(name: String, body: JsonObject, s: KSerializer<T>, keyed: Boolean = true): T =
         call(request(name, keyed).post(body.toString().toRequestBody(JSON_TYPE)).build(), s)
 
-    /** A lost network is a PocketApiException too (`no_connection`), so every caller's one catch covers it. */
+    /**
+     * A lost network is a PocketApiException too (`no_connection`), so every caller's one catch covers it. An
+     * untrusted certificate keeps its own code (`tls_untrusted`): "check the network" would hide its cause. Only a
+     * handshake that failed on a certificate counts; a TLS line cut mid-way is a lost network.
+     */
     private suspend fun <T> call(req: Request, s: KSerializer<T>): T = withContext(Dispatchers.IO) {
         val response = try {
             http.newCall(req).execute()
         } catch (e: IOException) {
-            throw PocketApiException(0, "no_connection", "The server cannot be reached. Check the network.")
+            val untrusted = e is javax.net.ssl.SSLHandshakeException && generateSequence<Throwable>(e) { it.cause }
+                .any { it is java.security.cert.CertificateException || it is java.security.cert.CertPathValidatorException }
+            throw if (untrusted) PocketApiException(0, "tls_untrusted", "This phone does not trust the server's HTTPS certificate.")
+            else PocketApiException(0, "no_connection", "The server cannot be reached. Check the network.")
         }
         response.use { r ->
             val text = r.body?.string().orEmpty()

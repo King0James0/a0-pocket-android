@@ -7,6 +7,7 @@ import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.live.PocketServer
+import io.github.king0james0.a0pocket.pairing.ServerStore
 import io.github.king0james0.a0pocket.ssh.SshClient
 import io.github.king0james0.a0pocket.ssh.SshTarget
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,7 +31,7 @@ class SettingsViewModel : ViewModel() {
         }
     }
 
-    fun address(): String = PocketServer.url ?: ConfigManager.a0Host ?: ""
+    fun address(): String = PocketServer.url.orEmpty()
 
     fun saveTarget(host: String, user: String, port: String): Boolean {
         val target = SshTarget.of(host, user, port) ?: return false
@@ -50,8 +51,7 @@ class SettingsViewModel : ViewModel() {
             val agreed = runCatching { ChatsHub.api().unpair() }.isSuccess
             Live.line.stop()
             SshClient.disconnect()
-            PocketServer.url = null                      // the A3 Keystore store is cleared at this same point
-            PocketServer.key = null
+            ServerStore.clear()                          // A3: the sealed server, its Keystore key and the memory (demo too)
             ConfigManager.forgetServer()
             done(agreed)
         }

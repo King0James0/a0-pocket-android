@@ -120,4 +120,33 @@ class PocketApiTest {
             assertEquals("no_connection", e.code)
         }
     }
+
+    /** An untrusted certificate keeps its own sentence (the run sheet's CA step relies on it). The test above is its control. */
+    @Test
+    fun anUntrustedCertificateIsNotCalledALostNetwork() = runBlocking {
+        val noAnchor = javax.net.ssl.SSLHandshakeException("no trust anchor")
+            .apply { initCause(java.security.cert.CertificateException(java.security.cert.CertPathValidatorException("Trust anchor for certification path not found."))) }
+        val untrusted = okhttp3.OkHttpClient.Builder().addInterceptor { throw noAnchor }.build()
+        try {
+            PocketApi("https://a0.example.com:8443", { key }, untrusted).chatsList()
+            fail("an untrusted certificate must throw")
+        } catch (e: PocketApiException) {
+            assertEquals("tls_untrusted", e.code)
+            assertEquals("This phone does not trust the server's HTTPS certificate.", e.message)
+        }
+    }
+
+    /** A TLS line cut mid-way, or a handshake cut with no certificate cause, is a lost network, not a trust problem. */
+    @Test
+    fun aCutTlsLineIsALostNetwork() = runBlocking {
+        for (cut in listOf(javax.net.ssl.SSLException("Read error"), javax.net.ssl.SSLHandshakeException("Connection reset"))) {
+            val down = okhttp3.OkHttpClient.Builder().addInterceptor { throw cut }.build()
+            try {
+                PocketApi("https://a0.example.com:8443", { key }, down).chatsList()
+                fail("a cut line must throw")
+            } catch (e: PocketApiException) {
+                assertEquals(cut.message, "no_connection", e.code)
+            }
+        }
+    }
 }

@@ -15,6 +15,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.demo.DemoServer
+import io.github.king0james0.a0pocket.pairing.ServerStore
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,7 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         LogCollector.init(this)
         ConfigManager.init(this)
         installBouncyCastle()
+        ServerStore.init(this)                       // A3: the kept server, before the first screen asks isConfigured()
         // Option C (A2): a live line only while the app is on screen. ProcessLifecycleOwner's ON_STOP
         // comes when the last activity leaves; the line drops 5 s after it.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
