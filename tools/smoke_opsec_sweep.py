@@ -2,10 +2,12 @@
 in a file NAME, and inside binary files (raw bytes, UTF-16, a PNG text chunk compressed or not, a ZIP
 member, a ZIP inside a ZIP); it must pass a clean folder (with a clean PNG and a clean JAR); it must
 FAIL CLOSED (exit 2) with no terms file, an empty terms file, a missing terms file, an empty folder
-and nothing staged; and --staged must catch a staged plant and a plant in the commit message.
+and nothing staged; and --staged must catch a staged plant (the STAGED blob, not the working file), a plant
+in the commit message and a plant in the git identity (config or environment).
 A sweep that passes everything proves nothing.
 
-Standalone: `python tools/smoke_opsec_sweep.py` (needs git on PATH; no Android tools)."""
+ONE file, byte-equal in both A0 Pocket repos, next to opsec_sweep.py. Standalone:
+`python <dir>/smoke_opsec_sweep.py` (needs git on PATH; nothing else)."""
 
 import contextlib
 import io
@@ -30,6 +32,7 @@ TEXT_PLANTS = {
     "home.txt": "see /ho" + "me/someone/notes",
     "term.txt": "the host is " + TERM + " today",
     "port.kt": "const val DEFAULT_PORT = " + str(50000 + 80),
+    "version_and_lan.txt": "release 0.9.8.2 on 10.1." + "2.3",   # the 0.x skip must not hide the line's address
 }
 CLEAN = "localhost 127.0.0.1 and 0.0.0.0 and version 0.9.8.2 and https://example.com/a and /home/<user>/ and port 8080 are fine"
 
@@ -136,6 +139,7 @@ def main():
         git(repo, "config", "user.email", "example@users.noreply.github.com")
         saved_root = opsec_sweep.ROOT
         opsec_sweep.ROOT = repo
+        env = {k: os.environ.pop(k) for k in list(os.environ) if k.startswith(("GIT_AUTHOR_", "GIT_COMMITTER_"))}
         try:
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
@@ -152,6 +156,25 @@ def main():
                 f.write("Stage 6: copy the app (" + TERM + ")\n")
             if run(["--staged", "--message", msg], terms) != 1:
                 fails.append("--staged did not catch a plant in the commit MESSAGE")
+            git(repo, "config", "user.name", TERM)
+            if run(["--staged"], terms) != 1:
+                fails.append("--staged did not catch a plant in the git identity (config)")
+            git(repo, "config", "user.name", "Example")
+            os.environ["GIT_AUTHOR_NAME"] = TERM
+            try:
+                if run(["--staged"], terms) != 1:
+                    fails.append("--staged did not catch a plant in the git identity (GIT_AUTHOR_NAME)")
+            finally:
+                os.environ.pop("GIT_AUTHOR_NAME", None)
+            with open(os.path.join(repo, "w.txt"), "w", encoding="utf-8") as f:
+                f.write(TEXT_PLANTS["lan.txt"] + "\n")
+            git(repo, "add", "w.txt")
+            with open(os.path.join(repo, "w.txt"), "w", encoding="utf-8") as f:
+                f.write("clean now, but the STAGED copy is not\n")
+            if run(["--staged"], terms) != 1:
+                fails.append("--staged read the working file, not the staged blob")
+            git(repo, "rm", "-q", "-f", "--cached", "w.txt")
+            os.remove(os.path.join(repo, "w.txt"))
             with open(os.path.join(repo, "b.png"), "wb") as f:
                 f.write(BINARY_PLANTS["ztxt_chunk.png"])
             git(repo, "add", "b.png")
@@ -161,6 +184,7 @@ def main():
                 fails.append("the default mode (tracked + untracked) did not catch the staged binary")
         finally:
             opsec_sweep.ROOT = saved_root
+            os.environ.update(env)
     if fails:
         print("smoke_opsec_sweep: FAIL")
         for f in fails:
@@ -168,7 +192,7 @@ def main():
         return 1
     n = len(TEXT_PLANTS) + len(BINARY_PLANTS) + 1
     print(f"smoke_opsec_sweep: PASS ({n} planted values caught, the clean folder passed, 5 fail-closed cases exit 2, "
-          "--staged caught a staged binary and a message)")
+          "--staged caught a staged binary, the STAGED blob, a message and the identity in config and env)")
     return 0
 
 

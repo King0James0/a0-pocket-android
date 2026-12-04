@@ -12,14 +12,15 @@ below carries its WHY, because a step without a reason gets skipped.
   - `tools/smoke_opsec_sweep.py`, the sweep's planted control. It plants a personal value of each kind
     in text, in a file name and inside binary files (raw bytes, UTF-16, PNG text chunks, ZIP members),
     and fails if the sweep misses one or does not fail closed. Why: a sweep that finds nothing proves
-    nothing until it is shown to catch a plant.
+    nothing until it is shown to catch a plant. `opsec_sweep.py` and `smoke_opsec_sweep.py` are
+    byte-equal to the plugin repo's `tests/` copies; change both repos together.
   - `tools/opsec_sweep.py` over the tracked and untracked-not-ignored files. Why: this repo is public,
     and no address, port, host name, user name, device serial, tailnet name or key of the maintainer's
     may enter it. Run it with `A0POCKET_SWEEP_TERMS=<a private terms file>`, the same file the plugin
     repo uses. The file never enters the repo. Without it the sweep refuses to run (exit 2).
 - BEFORE `git commit`: `python tools/opsec_sweep.py --staged --message <the message file>`. Why: it
-  scans exactly what the commit will record (every staged blob, binary ones too, the message and the
-  author identity). A value that reaches a commit must be removed by rewriting that commit BEFORE any
+  scans exactly what the commit will record (every staged blob, binary ones too, the message, and the
+  author and committer git will write, also when set in the environment). A value that reaches a commit must be removed by rewriting that commit BEFORE any
   push; after a push it cannot be taken back.
 - A commit that changes a screen ALSO starts the app on the emulator (below). Why: a unit test can
   pass while the screen a user opens is broken.

@@ -1,6 +1,7 @@
 """opsec_sweep — no personal value may enter this public repo.
 
-The plugin repo's rules (a0-pocket-plugin tests/opsec_sweep.py), plus what an app repo needs:
+ONE file, byte-equal in both A0 Pocket repos (the plugin's tests/ and the app's tools/); change both together.
+It flags:
 - private and tailnet IPv4 addresses, `*.ts.net` names, Windows drive paths, `/home/<name>` and
   `/Users/<name>` folders, and Agent Zero's default port written as a number (a default port must
   come from pairing, never from the code);
@@ -13,10 +14,11 @@ The plugin repo's rules (a0-pocket-plugin tests/opsec_sweep.py), plus what an ap
   a ZIP container (.jar, .aar, .apk, .zip) is opened and every member is scanned by the same rules,
   two levels deep; a PNG's text chunks (tEXt, zTXt, iTXt, compressed or not) are decoded and scanned.
 
-  python tools/opsec_sweep.py                   # the tracked and untracked-not-ignored files
-  python tools/opsec_sweep.py --staged [--message FILE]   # what `git commit` would record, BEFORE it runs
-  python tools/opsec_sweep.py --history         # every commit's diff AND message
-  python tools/opsec_sweep.py --dir <folder>    # any folder (used by the planted control)
+  python <dir>/opsec_sweep.py                   # the tracked and untracked-not-ignored files
+  python <dir>/opsec_sweep.py --staged [--message FILE]   # what `git commit` would record, BEFORE it runs:
+                                                # every staged blob, the message, the author and committer
+  python <dir>/opsec_sweep.py --history         # every commit's files AND message
+  python <dir>/opsec_sweep.py --dir <folder>    # any folder (used by the planted control)
   add --generic-only only where no terms file can exist (CI)
 
 It FAILS CLOSED: exit 2 when there is no terms file (unless --generic-only), when the terms file holds
@@ -205,9 +207,8 @@ def sweep_staged(terms: list[str], message_file: str | None, root: str | None = 
                 hits += scan_text("commit message", f.read(), terms)
         except OSError as e:
             raise CannotRun(f"the message file cannot be read ({type(e).__name__})")
-    for key in ("user.name", "user.email"):
-        value = subprocess.run(["git", "-C", root, "config", key], capture_output=True, text=True).stdout.strip()
-        hits += scan_text(f"git config {key}", value, terms)
+    for ident in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"):     # what git will write, env overrides too
+        hits += scan_text(ident, _git("var", ident, cwd=root), terms)
     return hits, len(names), binary
 
 
