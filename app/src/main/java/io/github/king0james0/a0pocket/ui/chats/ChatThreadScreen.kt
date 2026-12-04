@@ -118,8 +118,10 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                 }
                 return@Column
             }
-            // ONE selection area for the whole list: a tap anywhere clears a selection (B13).
-            SelectionContainer(Modifier.weight(1f)) {
+            // ONE selection area for the whole list: a tap anywhere clears a selection (B13). The weight sits on a
+            // plain Box: on SelectionContainer itself the list took more than the space left, and the composer
+            // was pushed under the gesture bar (MEASURED on the emulator, 12b run).
+            Box(Modifier.weight(1f).fillMaxWidth()) { SelectionContainer {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(PocketSize.gap),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(PocketSize.gutter)) {
@@ -139,7 +141,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                         }
                     }
                 }
-            }
+            } }
             view.error?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
             Composer(contextId = contextId, running = view.running, paused = view.paused,
