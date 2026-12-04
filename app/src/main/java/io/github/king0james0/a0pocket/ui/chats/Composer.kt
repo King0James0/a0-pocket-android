@@ -73,8 +73,12 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { files += picked(context, it) }
     }
+    fun stopVoice() {
+        recording = false
+        recorder.stop()?.let { (file, _) -> files += Picked(Uri.fromFile(file), file.name, "audio/mp4") }
+    }
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) recording = recorder.start() != null
+        if (granted) recording = recorder.start(onFull = ::stopVoice) != null
     }
     // A video (James, 2026-12-04): the phone's own camera app records it into the app's cache
     var video by remember { mutableStateOf<File?>(null) }
@@ -129,11 +133,7 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { pick.launch("*/*") }) { Icon(Icons.Outlined.AttachFile, contentDescription = "Attach a file", tint = c.accent) }
             IconButton(onClick = {
-                if (!recording) mic.launch(Manifest.permission.RECORD_AUDIO)
-                else {
-                    recording = false
-                    recorder.stop()?.let { (file, _) -> files += Picked(Uri.fromFile(file), file.name, "audio/mp4") }
-                }
+                if (!recording) mic.launch(Manifest.permission.RECORD_AUDIO) else stopVoice()
             }) {
                 Icon(if (recording) Icons.Outlined.Stop else Icons.Outlined.Mic,
                     contentDescription = if (recording) "Stop recording" else "Record a voice note",
@@ -155,10 +155,13 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     }
 }
 
-/** The camera app stops at 24 MB, because the plugin takes a file of at most 25 MB. */
+/**
+ * The camera app stops at 480 MB, under the plugin's 500 MB: a camera app treats the limit as a target and can
+ * end a little past it. 1080p video is about 2.5 MB a second (MEASURED on a phone), so about 3 minutes.
+ */
 private class CaptureVideoCapped : ActivityResultContracts.CaptureVideo() {
     override fun createIntent(context: Context, input: Uri): Intent =
-        super.createIntent(context, input).putExtra(MediaStore.EXTRA_SIZE_LIMIT, 24L * 1024 * 1024)
+        super.createIntent(context, input).putExtra(MediaStore.EXTRA_SIZE_LIMIT, 480L * 1024 * 1024)
 }
 
 private fun picked(context: Context, uri: Uri): Picked {

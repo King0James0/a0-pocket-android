@@ -14,6 +14,25 @@ class PocketApiTest {
     private fun api(fake: FakePlugin, k: String? = key) = PocketApi("https://a0.example.com:8443", { k }, fake.client)
 
     @Test
+    fun anUploadStreamsTheFileWithItsLengthAndOpensItOnlyToSend() = runBlocking {
+        val size = 3 * 1024 * 1024 + 7
+        val data = ByteArray(size) { (it % 251).toByte() }
+        val fake = FakePlugin(mapOf("attachment_upload?context_id=jxClhDed&filename=clip.mp4" to
+            (200 to Contract.example("`POST attachment_upload`"))))
+        var opened = 0
+        val up = api(fake).attachmentUpload("jxClhDed", "clip.mp4", size.toLong()) { opened++; data.inputStream() }
+        assertEquals("3fa9c1d2e4b5_photo.jpg", up.name)
+        val body = fake.seen.single().body!!
+        assertEquals(0, opened)                                   // the fake never sent it: nothing was read
+        assertEquals(size.toLong(), body.contentLength())         // a Content-Length, never chunked (411)
+        val sent = okio.Buffer().also { body.writeTo(it) }.readByteArray()
+        assertEquals(1, opened)
+        assertTrue(sent.contentEquals(data))
+        assertEquals(500L * 1024 * 1024, PocketApi.MAX_UPLOAD)    // the plugin's limit (CONTRACT.md)
+        assertTrue(Contract.text.contains("at most 500 MB"))
+    }
+
+    @Test
     fun healthDecodesTheContractExampleAndSendsNoKey() = runBlocking {
         val fake = FakePlugin(mapOf("health" to (200 to Contract.example("`GET health`"))))
         val h = api(fake).health()

@@ -16,6 +16,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
@@ -88,23 +90,58 @@ object ChatsHub {
         false
     }
 
+    /**
+     * Each file is streamed from where it is. A file whose size its app does not tell is copied to the cache
+     * first, so the upload can send a Content-Length (the plugin refuses a body without one).
+     */
     suspend fun upload(context: Context, contextId: String, files: List<Picked>): List<String> = files.map { f ->
-        val bytes = withContext(Dispatchers.IO) {
-            context.contentResolver.openInputStream(f.uri)?.use { it.readBytes() }
-                ?: throw PocketApiException(0, "bad_attachment", "This file cannot be read.")
+        val r = context.contentResolver
+        val unreadable = PocketApiException(0, "bad_attachment", "This file cannot be read.")
+        var copy: File? = null
+        val size = withContext(Dispatchers.IO) {
+            val told = runCatching { r.openAssetFileDescriptor(f.uri, "r")?.use { it.length } }.getOrNull() ?: -1L
+            if (told >= 0) told else {
+                val c = File(File(context.cacheDir, "uploads").apply { mkdirs() }, "${System.nanoTime()}.part")
+                copy = c
+                (r.openInputStream(f.uri) ?: throw unreadable).use { input -> c.outputStream().use { input.copyTo(it) } }
+                c.length()
+            }
         }
-        api().attachmentUpload(contextId, f.name, bytes).name
+        try {
+            if (size > PocketApi.MAX_UPLOAD)
+                throw PocketApiException(413, "body_too_large", "${f.name} is larger than 500 MB, the most a file can be.")
+            api().attachmentUpload(contextId, f.name, size) {
+                copy?.inputStream() ?: r.openInputStream(f.uri) ?: throw java.io.FileNotFoundException(f.name)
+            }.name
+        } finally {
+            copy?.delete()
+        }
     }
 
-    /** Fetches one attachment into the shared cache folder and returns the file (for a picture, a sound or Open). */
+    private val fetching = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    /**
+     * Fetches one attachment into the shared cache folder and returns the file (for a picture, a sound or Open).
+     * The bytes go to a `.part` file that is renamed when complete, and a second fetch of the same file waits for
+     * the first: before, a tap on Play during the video bubble's own fetch got the half-written file (MEASURED on
+     * the emulator with a 282 MB video: the player's FileDataSourceException).
+     */
     suspend fun fetch(context: Context, contextId: String, name: String): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "downloads/$contextId").apply { mkdirs() }
         val file = File(dir, name.substringAfterLast('/'))
-        if (!file.exists() || file.length() == 0L) {
-            http.newCall(api().attachmentRequest(contextId, name)).execute().use { r ->
-                if (r.code == 404) throw PocketApiException(404, "not_found", "This file is no longer on the server.")  // B17
-                if (!r.isSuccessful) throw PocketApiException(r.code, "http_${r.code}", "The server answered ${r.code}.")
-                file.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+        fetching.getOrPut(file.path) { Mutex() }.withLock {
+            if (!file.exists() || file.length() == 0L) {
+                val part = File(dir, file.name + ".part")
+                try {
+                    http.newCall(api().attachmentRequest(contextId, name)).execute().use { r ->
+                        if (r.code == 404) throw PocketApiException(404, "not_found", "This file is no longer on the server.")  // B17
+                        if (!r.isSuccessful) throw PocketApiException(r.code, "http_${r.code}", "The server answered ${r.code}.")
+                        part.outputStream().use { out -> r.body!!.byteStream().copyTo(out) }
+                    }
+                    if (!part.renameTo(file)) throw PocketApiException(0, "no_space", "This file cannot be saved on the phone.")
+                } finally {
+                    part.delete()
+                }
             }
         }
         file

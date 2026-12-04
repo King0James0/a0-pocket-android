@@ -33,8 +33,12 @@ import kotlinx.serialization.json.putJsonArray
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.source
 import java.io.IOException
+import java.io.InputStream
 import java.net.URLEncoder
 
 /** A refused or failed call: the server's code and sentence, or `http_<status>` for a non-JSON answer. */
@@ -57,6 +61,7 @@ class PocketApi(
     companion object {
         const val CONTRACT = "1.0"
         const val PREFIX = "/api/plugins/a0_pocket/v1/"
+        const val MAX_UPLOAD = 500L * 1024 * 1024        // the plugin's attachment_upload limit since 0.1.1
         val json = Json { ignoreUnknownKeys = true }
         private val JSON_TYPE = "application/json".toMediaType()
         private val OCTETS = "application/octet-stream".toMediaType()
@@ -99,10 +104,17 @@ class PocketApi(
     suspend fun chatStop(contextId: String) =
         post("chat_stop", buildJsonObject { put("context_id", contextId) }, PocketStopped.serializer())
 
-    /** The file's bytes with a Content-Length (a chunked body is 411); at most 25 MB (413). */
-    suspend fun attachmentUpload(contextId: String, filename: String, bytes: ByteArray) = call(
+    /**
+     * A file of [size] bytes, streamed from [open] with a Content-Length (a chunked body is 411); at most
+     * [MAX_UPLOAD] (413). Streamed, not read into memory: a 500 MB video does not fit in the app's memory.
+     */
+    suspend fun attachmentUpload(contextId: String, filename: String, size: Long, open: () -> InputStream) = call(
         request("attachment_upload?context_id=${enc(contextId)}&filename=${enc(filename)}", keyed = true)
-            .post(bytes.toRequestBody(OCTETS)).build(),
+            .post(object : RequestBody() {
+                override fun contentType() = OCTETS
+                override fun contentLength() = size
+                override fun writeTo(sink: BufferedSink) { open().source().use { sink.writeAll(it) } }
+            }).build(),
         PocketUploaded.serializer(),
     )
 

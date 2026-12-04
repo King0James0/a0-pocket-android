@@ -19,8 +19,15 @@ class VoiceRecorder(private val context: Context) {
 
     val isRecording: Boolean get() = recorder != null
 
-    /** Returns the destination file on success, or null if start fails. */
-    fun start(): File? {
+    companion object {
+        const val MAX_BYTES = 100L * 1024 * 1024    // James, 2026-12-04; at 64 kbit/s about 3.6 hours
+    }
+
+    /**
+     * Returns the destination file on success, or null if start fails. At [MAX_BYTES] the recorder stops by
+     * itself and calls [onFull], which then calls [stop] as a Stop press does.
+     */
+    fun start(onFull: () -> Unit = {}): File? {
         if (recorder != null) return outputFile
         val dir = File(context.cacheDir, "voice").apply { mkdirs() }
         val file = File(dir, "voice_${System.currentTimeMillis()}.m4a")
@@ -37,6 +44,8 @@ class VoiceRecorder(private val context: Context) {
             rec.setAudioChannels(1)
             rec.setAudioEncodingBitRate(64_000)
             rec.setOutputFile(file.absolutePath)
+            rec.setMaxFileSize(MAX_BYTES)
+            rec.setOnInfoListener { _, what, _ -> if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) onFull() }
             rec.prepare()
             rec.start()
             recorder = rec
