@@ -2,9 +2,7 @@ package io.github.king0james0.a0pocket.ui.chats
 
 import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
-import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import io.github.king0james0.a0pocket.chat.VoiceRecorder
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.chats.Picked
@@ -51,7 +48,6 @@ import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.ui.components.PocketButton
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import kotlinx.coroutines.launch
-import java.io.File
 
 /** Returns true when the message left (or is queued); false keeps the text and files in the box. */
 typealias SendAction = suspend (text: String, files: List<Picked>, context: Context) -> Boolean
@@ -84,18 +80,15 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) recording = recorder.start(onFull = ::stopVoice) != null
     }
-    // A video (James, 2026-12-04): the phone's own camera app records it into the app's cache
-    var video by remember { mutableStateOf<File?>(null) }
-    val shoot = rememberLauncherForActivityResult(CaptureVideoCapped()) { ok ->
-        video?.takeIf { ok && it.length() > 0 }?.let { files += Picked(Uri.fromFile(it), it.name, "video/mp4") }
+    // A video (James, 2026-12-04): the app's own recorder (CameraRecorder) writes it into the app's cache
+    var filming by remember { mutableStateOf(false) }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        filming = granted[Manifest.permission.CAMERA] == true             // the microphone is optional: no sound then
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            val f = File(File(context.cacheDir, "camera").apply { mkdirs() }, "video-${System.currentTimeMillis()}.mp4")
-            video = f
-            shoot.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f))
-        }
-    }
+    if (filming) CameraRecorder(
+        onDone = { f -> filming = false; files += Picked(Uri.fromFile(f), f.name, "video/mp4") },
+        onClose = { filming = false },
+    )
 
     fun edit(v: String) {
         text = v
@@ -144,7 +137,7 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
                     contentDescription = if (recording) "Stop recording" else "Record a voice note",
                     tint = if (recording) c.danger else c.accent)
             }
-            IconButton(onClick = { camera.launch(Manifest.permission.CAMERA) }) {
+            IconButton(onClick = { camera.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }) {
                 Icon(Icons.Outlined.Videocam, contentDescription = "Record a video", tint = c.accent)
             }
             Spacer(Modifier.weight(1f))
@@ -158,15 +151,6 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
             }
         }
     }
-}
-
-/**
- * The camera app stops at 480 MB, under the plugin's 500 MB: a camera app treats the limit as a target and can
- * end a little past it. 1080p video is about 2.5 MB a second (MEASURED on a phone), so about 3 minutes.
- */
-private class CaptureVideoCapped : ActivityResultContracts.CaptureVideo() {
-    override fun createIntent(context: Context, input: Uri): Intent =
-        super.createIntent(context, input).putExtra(MediaStore.EXTRA_SIZE_LIMIT, 480L * 1024 * 1024)
 }
 
 private fun picked(context: Context, uri: Uri): Picked {

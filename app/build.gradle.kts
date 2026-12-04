@@ -140,6 +140,7 @@ dependencies {
     implementation(libs.androidx.camera.camera2)
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
+    implementation(libs.androidx.camera.video)          // already pulled in by camera-view; the recorder uses it directly
     implementation(libs.zxing.android.embedded)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)

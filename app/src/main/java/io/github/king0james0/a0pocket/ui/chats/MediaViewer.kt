@@ -55,7 +55,7 @@ import androidx.media3.ui.PlayerView
  * and a small player for a video or a voice note with pause, rewind, forward and a time bar. Back or X closes.
  */
 @Composable
-private fun FullScreen(onClose: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+internal fun FullScreen(onClose: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     // The dialog window starts BELOW the status bar yet keeps the full screen height, so its last status-bar-height
     // is off the screen, and its own insets read 0 (MEASURED on the emulator: a picture sat 65 px low, the player's
     // time row was cut off; decorFitsSystemWindows = false changed nothing). So the status bar's and the gesture
