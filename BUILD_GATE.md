@@ -58,7 +58,21 @@ a changed screen fails that step. Never against a server that someone uses.
 
 - Bump `versionName` AND `versionCode` in `app/build.gradle.kts`. Why: Android refuses to install an
   update whose `versionCode` is not higher, and the About line reads `versionName`.
+- Write the third-party notice BEFORE the build, and commit it: `python tools/third_party_notice.py`. It lists
+  every library inside the release APK and its licence, from Gradle (AboutLibraries `exportLibrariesRelease`),
+  and fails when a library has no licence. Why: the APK ships these libraries, and their licences ask for a
+  notice. A WARN line names a licence the About screen shows by name only.
 - Run `tools/run_all.py` and the emulator check on the release commit.
+- Sign with the maintainer's release key, never the debug key. The key lives OUTSIDE every repo. Set
+  `A0POCKET_KEYSTORE` (the keystore's path) and `A0POCKET_KEYSTORE_PASSWORD` in the environment or in
+  `~/.gradle/gradle.properties`; `A0POCKET_KEY_ALIAS` (default `a0pocket`) and `A0POCKET_KEY_PASSWORD` (default:
+  the keystore password) are optional. With no usable key every release task fails at `checkReleaseKey`, and
+  a keystore inside the repo folder is refused. Why: Android installs an update only when it carries the same
+  key as the installed app, and a debug-signed APK is not a release.
+- After the build: `python tools/check_release_signature.py app/build/outputs/apk/release/app-release.apk
+  <the key's SHA-256 fingerprint>`. It passes only when the APK verifies, has exactly one signer, that signer
+  is the release key, and it is not the debug certificate. Why: a build can succeed and still sign with
+  the wrong key.
 - Run `python tools/opsec_sweep.py --history` with the private terms file before the FIRST push and
   every push after. Why: it checks every commit's files (binary ones too) and every message.
 - Build the APK AFTER the last commit. Why: a commit after the build means the APK is not the tagged

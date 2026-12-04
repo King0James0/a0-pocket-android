@@ -200,9 +200,7 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
             }
         }
 
-        // Global notifications dialog. Lives at MainScaffold level so it's
-        // shared across all screens and can be opened from a notification
-        // tap (deep-link path) the same way as a bell-icon tap.
+        // The What-is-new dialog. Lives at MainScaffold level so every screen's bell opens the same one.
         val bellOpen by Live.inbox.open.collectAsStateWithLifecycle()
         if (bellOpen) {
             WhatsNewDialog(onDismiss = { Live.inbox.hide() }, onOpen = { target ->

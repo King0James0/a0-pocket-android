@@ -1,9 +1,6 @@
 package io.github.king0james0.a0pocket
 
 import android.app.Application
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
 import coil.ImageLoader
 import coil.ImageLoaderFactory
@@ -27,22 +24,6 @@ import java.security.Security
 
 class A0PocketApplication : Application(), ImageLoaderFactory {
 
-    companion object {
-        const val CHANNEL_SERVICE = "a0pocket_service"
-        // High-importance channel for inbound chat replies that arrive while
-        // the app is backgrounded. Foreground deliveries are ignored (the
-        // chat screen already shows them inline).
-        const val CHANNEL_CHAT = "a0pocket_chat"
-        // High-importance channel for scheduled-task results and any other
-        // asynchronous push delivery that originates server-side (not a
-        // direct response to something the user just sent).
-        const val CHANNEL_SCHEDULED = "a0pocket_scheduled"
-        // High-importance channel for the unified bell: notify_user calls
-        // and any other webui-style notification bridged in via
-        // NotificationManager.add_notification.
-        const val CHANNEL_ALERTS = "a0pocket_alerts"
-    }
-
     override fun onCreate() {
         super.onCreate()
         LogCollector.init(this)
@@ -59,60 +40,6 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) = Live.line.onNetworkAvailable()
             })
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-
-        // Delete the Phase-1 approvals channel left over from earlier installs.
-        // No-op on fresh installs.
-
-        val serviceChannel = NotificationChannel(
-            CHANNEL_SERVICE,
-            "Connection",
-            NotificationManager.IMPORTANCE_MIN
-        ).apply {
-            description = "Background connection to Agent Zero. Dismissable; service keeps running."
-            setShowBadge(false)
-            setSound(null, null)
-            enableVibration(false)
-            lockscreenVisibility = Notification.VISIBILITY_SECRET
-        }
-
-        nm.createNotificationChannel(serviceChannel)
-
-        val chatChannel = NotificationChannel(
-            CHANNEL_CHAT,
-            "Chat replies",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Agent Zero chat responses that arrive while the app is in the background."
-            setShowBadge(true)
-            enableVibration(true)
-            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-        }
-        nm.createNotificationChannel(chatChannel)
-
-        val scheduledChannel = NotificationChannel(
-            CHANNEL_SCHEDULED,
-            "Scheduled deliveries",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Results from scheduled Agent Zero tasks routed to this phone."
-            setShowBadge(true)
-            enableVibration(true)
-            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-        }
-        nm.createNotificationChannel(scheduledChannel)
-
-        val alertsChannel = NotificationChannel(
-            CHANNEL_ALERTS,
-            "Alerts",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Webui-bridged notifications: notify_user, agent alerts, system events."
-            setShowBadge(true)
-            enableVibration(true)
-            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-        }
-        nm.createNotificationChannel(alertsChannel)
 
         // Demo mode (A10): the paired server is the in-app demo. No download: the demo needs no network.
         if (ConfigManager.demoMode) DemoServer.attach()

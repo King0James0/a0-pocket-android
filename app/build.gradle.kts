@@ -1,5 +1,6 @@
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Properties
 import java.util.TimeZone
 
 plugins {
@@ -9,6 +10,26 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.aboutlibraries)              // the About screen's licence list
+}
+
+// Release signing: the maintainer's own key, kept OUTSIDE every repo. Read from the environment, or from
+// gradle.properties in the Gradle user home (~/.gradle), never from this repo. With no usable key every
+// release build fails: a release is never debug-signed and never unsigned.
+val userHomeProperties = Properties().apply {
+    File(gradle.gradleUserHomeDir, "gradle.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+}
+fun signingValue(name: String): String? =
+    (providers.environmentVariable(name).orNull ?: userHomeProperties.getProperty(name))?.takeIf { it.isNotBlank() }
+val releaseStore = signingValue("A0POCKET_KEYSTORE")?.let { File(it) }
+val releaseStorePassword = signingValue("A0POCKET_KEYSTORE_PASSWORD")
+val releaseKeyProblem: String? = when {
+    releaseStore == null || releaseStorePassword == null ->
+        "no release key. Set A0POCKET_KEYSTORE and A0POCKET_KEYSTORE_PASSWORD in the environment or in " +
+            "~/.gradle/gradle.properties (never in this repo). BUILD_GATE.md, Release steps, says how."
+    !releaseStore.isFile -> "A0POCKET_KEYSTORE names no file: $releaseStore"
+    releaseStore.canonicalPath.startsWith(rootDir.canonicalPath + File.separator) ->
+        "the keystore is inside the repo folder. Keep it outside every repo."
+    else -> null
 }
 
 android {
@@ -40,8 +61,18 @@ android {
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
     }
 
+    signingConfigs {
+        if (releaseKeyProblem == null) create("release") {
+            storeFile = releaseStore
+            storePassword = releaseStorePassword
+            keyAlias = signingValue("A0POCKET_KEY_ALIAS") ?: "a0pocket"
+            keyPassword = signingValue("A0POCKET_KEY_PASSWORD") ?: releaseStorePassword
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseKeyProblem == null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -68,6 +99,18 @@ android {
         buildConfig = true
     }
 }
+
+aboutLibraries {
+    // Licence texts the libraries' own metadata does not carry (BSD for libyuv in camera-core, Bouncy Castle),
+    // copied from each project's LICENSE file, so the About screen shows the text those licences ask for.
+    configPath = "config"
+}
+
+val checkReleaseKey by tasks.registering {
+    val problem = releaseKeyProblem
+    doLast { if (problem != null) throw GradleException("Release signing: $problem") }
+}
+tasks.configureEach { if (name == "preReleaseBuild") dependsOn(checkReleaseKey) }
 
 dependencies {
     testImplementation(libs.junit)

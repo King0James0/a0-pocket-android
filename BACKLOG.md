@@ -14,8 +14,4 @@ Known gaps, each with the bar that closes it. Newest first.
 - **"Forget this server" wraps to two lines at font scale 1.3** on the Settings screen (seen on the
   emulator). It is readable and it works. Bar: the button text fits one line at font scale
   1.3, or the two buttons stack.
-- **One comment still names the removed A0PocketService.** `service/NotificationHelper.kt:14`
-  describes a service the app no longer has (the other three such comments left with their code).
-  Bar: no comment in `app/src` names a class that no longer exists, checked when the old notification
-  code is removed.
 

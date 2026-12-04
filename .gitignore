@@ -31,6 +31,8 @@ Thumbs.db
 # Keystores
 *.jks
 *.keystore
+*.p12
+*.pfx
 
 # Logs
 *.log
