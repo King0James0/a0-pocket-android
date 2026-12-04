@@ -38,10 +38,11 @@ It runs on a THROWAWAY emulator only, never on a phone someone uses. Demo mode n
 that needs a server pairs with a throwaway Agent Zero that has the plugin installed (the plugin repo's
 door gate builds one). Why: the app is only as good as what a fresh install does on a phone.
 
-## The emulator walk (A11b), per release
+## The emulator walk, per release
 
 1. Start the plugin repo's throwaway container (its door gate, `--keep`) and make a pairing code on its page.
-2. On a THROWAWAY emulator with the door's test CA installed (run sheet 2.6), clear the app first:
+2. On a THROWAWAY emulator with the door's test CA installed as a user CA
+   (Settings > Security > Encryption & credentials > Install a certificate > CA certificate), clear the app first:
    `adb shell pm clear io.github.king0james0.a0pocket` (the walk starts on the first screen).
 3. Run:
    `./gradlew --no-daemon connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.a0pocket_url=https://<host>:<port> -Pandroid.testInstrumentationRunnerArguments.a0pocket_code=<code>`

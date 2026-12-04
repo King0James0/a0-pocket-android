@@ -1,4 +1,4 @@
-"""opsec_sweep — no personal value may enter this public repo (house rule 17).
+"""opsec_sweep — no personal value may enter this public repo.
 
 The plugin repo's rules (a0-pocket-plugin tests/opsec_sweep.py), plus what an app repo needs:
 - private and tailnet IPv4 addresses, `*.ts.net` names, Windows drive paths, `/home/<name>` and

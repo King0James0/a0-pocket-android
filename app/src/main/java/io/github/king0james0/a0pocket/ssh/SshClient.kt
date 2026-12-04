@@ -44,7 +44,7 @@ import java.util.concurrent.TimeUnit
  * from ViewModels invoke these as suspend functions.
  *
  * Host-key verification: the caller's verifier decides (KnownHostsVerifier: only a saved,
- * equal key connects). There is no accept-all fallback (HR11).
+ * equal key connects). There is no accept-all fallback.
  */
 object SshClient {
 

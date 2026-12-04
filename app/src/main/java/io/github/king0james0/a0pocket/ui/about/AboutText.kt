@@ -1,7 +1,7 @@
 package io.github.king0james0.a0pocket.ui.about
 
 /**
- * The About screen's words (house rule 24), kept apart from Compose for the unit test. The licence line is
+ * The About screen's words, kept apart from Compose for the unit test. The licence line is
  * Agent Zero's own LICENSE file (github.com/agent0ai/agent-zero): its lines 1 and 3.
  */
 object AboutText {

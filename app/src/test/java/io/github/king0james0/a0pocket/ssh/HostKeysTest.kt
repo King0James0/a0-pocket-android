@@ -24,7 +24,7 @@ class HostKeysTest {
     }
 
     @Test
-    fun aNewHostAsksTheSameKeyConnectsAChangedKeyBlocks() {     // HR11, with the SAME key as the control
+    fun aNewHostAsksTheSameKeyConnectsAChangedKeyBlocks() {     // with the SAME key as the control
         assertEquals(HostKeys.Verdict.NEW, HostKeys.verdict(null, keygen))
         assertEquals(HostKeys.Verdict.SAME, HostKeys.verdict(keygen, keygen))
         assertEquals(HostKeys.Verdict.CHANGED, HostKeys.verdict("SHA256:other", keygen))

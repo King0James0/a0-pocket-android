@@ -8,7 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
-    alias(libs.plugins.aboutlibraries)              // the About screen's licence list (house rule 24)
+    alias(libs.plugins.aboutlibraries)              // the About screen's licence list
 }
 
 android {

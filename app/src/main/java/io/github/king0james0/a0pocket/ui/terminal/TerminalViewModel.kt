@@ -30,7 +30,7 @@ sealed interface TerminalState {
     data object NoTarget : TerminalState
     /** First connect to this host: show its fingerprint and ask. Nothing is saved yet. */
     data class HostKeyNew(val seen: KnownHostsVerifier.Seen) : TerminalState
-    /** The host's key is not the saved one: block with a warning (HR11). */
+    /** The host's key is not the saved one: block with a warning. */
     data class HostKeyChanged(val seen: KnownHostsVerifier.Seen) : TerminalState
 }
 

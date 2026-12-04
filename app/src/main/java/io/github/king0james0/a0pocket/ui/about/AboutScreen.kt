@@ -16,7 +16,7 @@ import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
 
 /**
- * About (house rule 24): the app is an unofficial client, the credit to Agent Zero's MIT licence, and the
+ * About: the app is an unofficial client, the credit to Agent Zero's MIT licence, and the
  * libraries in the app with their licences. AboutLibraries' Gradle plugin writes that list at build time.
  */
 @Composable

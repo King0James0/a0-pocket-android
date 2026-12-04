@@ -3,7 +3,7 @@ package io.github.king0james0.a0pocket.ssh
 import java.security.MessageDigest
 import java.util.Base64
 
-/** The terminal's host-key rule (A7, HR11): a new host asks, a changed key blocks, the same key connects. */
+/** The terminal's host-key rule (A7): a new host asks, a changed key blocks, the same key connects. */
 object HostKeys {
     enum class Verdict { NEW, SAME, CHANGED }
 

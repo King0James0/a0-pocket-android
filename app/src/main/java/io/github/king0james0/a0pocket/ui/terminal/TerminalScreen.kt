@@ -264,7 +264,7 @@ private fun HostKeyNewView(seen: KnownHostsVerifier.Seen, onTrust: () -> Unit, o
     }
 }
 
-/** A changed key never connects (HR11). The only way on is to remove the saved key on purpose. */
+/** A changed key never connects. The only way on is to remove the saved key on purpose. */
 @Composable
 private fun HostKeyChangedView(seen: KnownHostsVerifier.Seen, onForget: () -> Unit, onBack: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }

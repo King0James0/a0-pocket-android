@@ -1,6 +1,6 @@
 package io.github.king0james0.a0pocket.demo
 
-/** The demo agent's answers: invented text only, no real name, host or address (A10, house rule 17). */
+/** The demo agent's answers: invented text only, no real name, host or address (A10). */
 object DemoReplies {
     fun answer(prompt: String): String {
         val p = prompt.lowercase()
