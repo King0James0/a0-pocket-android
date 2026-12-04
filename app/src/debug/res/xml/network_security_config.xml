@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- DEBUG builds only (android:debuggable): also trust the CAs a tester installed on a throwaway emulator, for the
+         HTTPS rig in front of a throwaway Agent Zero. A release build ignores this block: system CAs only. -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="user" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>
