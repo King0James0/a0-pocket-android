@@ -89,7 +89,7 @@ a changed screen fails that step. Never against a server that someone uses.
 version_files: app/build.gradle.kts
 version_pattern: "\d+\.\d+\.\d+"
 test_command: "python tools/run_all.py"
-artifacts: app/build/outputs/apk/**/*.apk
+artifacts: dist/*.apk
 ci_workflow: ""
 extra_code_files:
 ```

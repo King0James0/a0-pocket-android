@@ -42,7 +42,7 @@ class DemoServerTest {
 
     @Test
     fun everyScreensRoutesAnswerWithTheContractsShapes() = runBlocking {
-        assertEquals("1.0", demo.health().contract)
+        assertEquals("1.1", demo.health().contract)
         assertEquals("Demo phone", demo.session().name)
         val chats = demo.chatsList().chats
         assertEquals(2, chats.size)

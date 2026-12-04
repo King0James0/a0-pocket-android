@@ -59,7 +59,7 @@ class PocketApi(
     private val http: OkHttpClient = OkHttpClient(),
 ) {
     companion object {
-        const val CONTRACT = "1.0"
+        const val CONTRACT = "1.1"
         const val PREFIX = "/api/plugins/a0_pocket/v1/"
         const val MAX_UPLOAD = 500L * 1024 * 1024        // the plugin's attachment_upload limit since 0.1.1
         val json = Json { ignoreUnknownKeys = true }

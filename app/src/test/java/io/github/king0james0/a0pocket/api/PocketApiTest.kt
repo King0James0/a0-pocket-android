@@ -37,11 +37,11 @@ class PocketApiTest {
     fun healthDecodesTheContractExampleAndSendsNoKey() = runBlocking {
         val fake = FakePlugin(mapOf("health" to (200 to Contract.example("`GET health`"))))
         val h = api(fake).health()
-        assertEquals("1.0", h.contract)
+        assertEquals("1.1", h.contract)
         val req = fake.seen.single()
         assertEquals("GET", req.method)
         assertEquals("https://a0.example.com:8443/api/plugins/a0_pocket/v1/health", req.url.toString())
-        assertEquals("1.0", req.header("X-A0Pocket-Contract"))
+        assertEquals("1.1", req.header("X-A0Pocket-Contract"))
         assertNull(req.header("X-A0Pocket-Key"))
     }
 

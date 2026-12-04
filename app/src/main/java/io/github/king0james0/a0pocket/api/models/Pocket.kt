@@ -3,7 +3,7 @@ package io.github.king0james0.a0pocket.api.models
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-// The plugin's phone contract (CONTRACT.md, contract 1.0). Field names are the contract's.
+// The plugin's phone contract (CONTRACT.md, contract 1.1). Field names are the contract's.
 
 @Serializable
 data class PocketError(
