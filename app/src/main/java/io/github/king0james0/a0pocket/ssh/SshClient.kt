@@ -26,6 +26,7 @@ import net.schmizz.sshj.connection.channel.direct.Session
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
+import java.security.KeyPair
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.util.concurrent.TimeUnit
@@ -93,15 +94,22 @@ object SshClient {
         return withContext(Dispatchers.IO) {
             runCatching {
                 disconnectInternal()
+                val key = SshKeyManager.getOrCreateKey()
 
                 val cfg = DefaultConfig().apply {
                     // Replace the built-in ssh-ed25519 KeyAlgorithm entry (which
                     // uses sshj's i2p-library-based signer) with one that wires
                     // our JCA-based signer in. sshj looks up the signer by key-
                     // algorithm name during auth; this is the only hook needed.
+                    // An ECDSA P-256 key (the Ed25519 fallback) gets the same swap,
+                    // because sshj's own ECDSA signer asks for provider "BC".
                     val algos = keyAlgorithms.toMutableList()
                     algos.removeAll { it.name == "ssh-ed25519" }
                     algos.add(0, KEYSTORE_ED25519_FACTORY)
+                    if (key.first == SshKeyKind.ECDSA_P256) {
+                        algos.removeAll { it.name == SshKeyKind.ECDSA_P256.sshName }
+                        algos.add(0, KEYSTORE_ECDSA_P256_FACTORY)
+                    }
                     keyAlgorithms = algos
                 }
 
@@ -113,7 +121,7 @@ object SshClient {
                 LogCollector.d(TAG, "connecting to $user@$host:$port")
                 client.connect(host, port)
 
-                val keyProvider = KeystoreKeyProvider()
+                val keyProvider = KeystoreKeyProvider(key.first, key.second)
                 client.authPublickey(user, keyProvider)
 
                 if (!client.isAuthenticated) {
@@ -297,17 +305,19 @@ object SshClient {
      * before sshj even reaches its cast). The wrapper bypasses
      * Android's code path for the public-key serialization and lets
      * sshj's i2p-library path do what it already knows how to do.
+     *
+     * An ECDSA P-256 key needs no wrapper: a Keystore EC public key is a
+     * java.security.interfaces.ECPublicKey, which sshj's KeyType.ECDSA256 writes.
      */
-    private class KeystoreKeyProvider : KeyProvider {
-        private val kp by lazy { SshKeyManager.getOrCreateKeyPair() }
+    private class KeystoreKeyProvider(private val kind: SshKeyKind, private val kp: KeyPair) : KeyProvider {
         private val wrappedPublic: PublicKey by lazy {
             val raw = SshKeyManager.getRawEd25519PublicKey()
             val spec = EdDSAPublicKeySpec(raw, EdDSANamedCurveTable.ED_25519_CURVE_SPEC)
             Ed25519PublicKey(spec) as PublicKey
         }
         override fun getPrivate(): PrivateKey = kp.private
-        override fun getPublic(): PublicKey = wrappedPublic
-        override fun getType(): KeyType = KeyType.ED25519
+        override fun getPublic(): PublicKey = if (kind == SshKeyKind.ED25519) wrappedPublic else kp.public
+        override fun getType(): KeyType = if (kind == SshKeyKind.ED25519) KeyType.ED25519 else KeyType.ECDSA256
     }
 
     /**
@@ -323,6 +333,16 @@ object SshClient {
                 "ssh-ed25519",
                 JcaEd25519Signature.Factory(),
                 KeyType.ED25519
+            )
+        }
+
+    private val KEYSTORE_ECDSA_P256_FACTORY: Factory.Named<KeyAlgorithm> =
+        object : Factory.Named<KeyAlgorithm> {
+            override fun getName(): String = SshKeyKind.ECDSA_P256.sshName
+            override fun create(): KeyAlgorithm = BaseKeyAlgorithm(
+                SshKeyKind.ECDSA_P256.sshName,
+                JcaEcdsaP256Signature.Factory(),
+                KeyType.ECDSA256
             )
         }
 }

@@ -24,41 +24,50 @@ import java.security.spec.ECGenParameterSpec
  * KeyProperties.KEY_ALGORITHM_EC + ECGenParameterSpec("ed25519"). The
  * Seeker confirms support (min SDK is 34). Smaller keys, smaller
  * signatures, accepted by OpenSSH server out of the box.
+ *
+ * Where the Keystore refuses Ed25519 (the API 35 emulator does), the key is
+ * ECDSA P-256 under its own alias (`a0pocket_ssh_ecdsa_v1`). The kind is
+ * picked at first use and kept: [SshKeyFormats.chooseKey].
  */
 object SshKeyManager {
 
     private const val TAG = "SshKeyManager"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-    const val KEY_ALIAS = "a0pocket_ssh_v1"
-    const val SSH_KEY_TYPE = "ssh-ed25519"
     private const val SSH_KEY_COMMENT_DEFAULT = "a0pocket@phone"
 
-    /** Returns the existing keypair if present, otherwise generates one. */
-    fun getOrCreateKeyPair(): KeyPair {
-        loadKeyPair()?.let { return it }
-        return generate()
-    }
+    /** The kept key and its kind, or a new one (Ed25519 where the Keystore can, else ECDSA P-256). */
+    fun getOrCreateKey(): Pair<SshKeyKind, KeyPair> = SshKeyFormats.chooseKey(
+        keptEcdsa = { loadKeyPair(SshKeyKind.ECDSA_P256.alias) },
+        keptEd25519 = { loadKeyPair(SshKeyKind.ED25519.alias) },
+        newEd25519 = {
+            runCatching { generateEd25519(); loadKeyPair(SshKeyKind.ED25519.alias) }
+                .onFailure { LogCollector.w(TAG, "Ed25519 refused, using ECDSA P-256: ${it.javaClass.simpleName}: ${it.message}") }
+                .getOrNull()
+        },
+        newEcdsa = { generateEcdsaP256() },
+    )
 
     /**
      * OpenSSH authorized_keys line for this device:
      *   ssh-ed25519 <base64 wire-format> <comment>
+     *   or ecdsa-sha2-nistp256 <base64 wire-format> <comment>
      */
     fun getPublicKeyOpenSsh(comment: String = SSH_KEY_COMMENT_DEFAULT): String {
-        val kp = getOrCreateKeyPair()
-        val raw = extractEd25519RawPublicKey(kp.public)
-        val wire = encodeEd25519Wire(raw)
+        val (kind, kp) = getOrCreateKey()
+        val wire = when (kind) {
+            SshKeyKind.ED25519 -> encodeEd25519Wire(extractEd25519RawPublicKey(kp.public))
+            SshKeyKind.ECDSA_P256 -> SshKeyFormats.ecdsaP256Wire(kp.public.encoded)
+        }
         val b64 = Base64.encodeToString(wire, Base64.NO_WRAP)
-        return "$SSH_KEY_TYPE $b64 $comment"
+        return "${kind.sshName} $b64 $comment"
     }
-
-    fun hasKey(): Boolean = loadKeyPair() != null
 
     /**
      * Raw 32-byte Ed25519 public key. Used to construct a wire-compatible
      * sshj public-key wrapper that sshj's KeyType.ED25519 can serialize.
      */
     fun getRawEd25519PublicKey(): ByteArray {
-        val kp = getOrCreateKeyPair()
+        val kp = getOrCreateKey().second
         return extractEd25519RawPublicKey(kp.public)
     }
 
@@ -70,8 +79,8 @@ object SshKeyManager {
      * Logs to LogCollector so the result shows up in `adb logcat -s SshKeyManager:*`.
      */
     fun selfTestSign(): String {
-        val kp = try {
-            getOrCreateKeyPair()
+        val (kind, kp) = try {
+            getOrCreateKey()
         } catch (t: Throwable) {
             val msg = "FAIL (getOrCreateKeyPair): ${t.javaClass.simpleName}: ${t.message}"
             LogCollector.w(TAG, "selfTestSign $msg")
@@ -82,9 +91,9 @@ object SshKeyManager {
 
         val t0 = System.nanoTime()
         val sig = try {
-            java.security.Signature.getInstance("Ed25519")
+            java.security.Signature.getInstance(kind.jcaSignature)
         } catch (t: Throwable) {
-            val msg = "FAIL (getInstance Ed25519): ${t.javaClass.simpleName}: ${t.message}"
+            val msg = "FAIL (getInstance ${kind.jcaSignature}): ${t.javaClass.simpleName}: ${t.message}"
             LogCollector.w(TAG, "selfTestSign $msg")
             return msg
         }
@@ -117,7 +126,7 @@ object SshKeyManager {
         }
         val t4 = System.nanoTime()
 
-        val pretty = "OK sig=${signed.size}B " +
+        val pretty = "OK ${kind.sshName} sig=${signed.size}B " +
             "getInstance=${(t1 - t0) / 1_000_000}ms " +
             "initSign=${(t2 - t1) / 1_000_000}ms " +
             "update=${(t3 - t2) / 1_000_000}ms " +
@@ -126,7 +135,7 @@ object SshKeyManager {
         return pretty
     }
 
-    private fun loadKeyPair(): KeyPair? {
+    private fun loadKeyPair(alias: String): KeyPair? {
         return try {
             val ks = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
             // Bypass ks.getEntry() — it does an algorithm consistency check
@@ -136,8 +145,8 @@ object SshKeyManager {
             // that fails this check even for perfectly functional keys.
             // Fetching the private key and certificate separately skips
             // the check and returns the same load-bearing objects.
-            val priv = ks.getKey(KEY_ALIAS, null) as? PrivateKey ?: return null
-            val cert = ks.getCertificate(KEY_ALIAS) ?: return null
+            val priv = ks.getKey(alias, null) as? PrivateKey ?: return null
+            val cert = ks.getCertificate(alias) ?: return null
             val pub: PublicKey = cert.publicKey
             KeyPair(pub, priv)
         } catch (t: Throwable) {
@@ -146,9 +155,24 @@ object SshKeyManager {
         }
     }
 
-    private fun generate(): KeyPair {
+    private fun generateEcdsaP256(): KeyPair {
         val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
+            SshKeyKind.ECDSA_P256.alias,
+            KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
+        )
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .build()
+        val gen = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, ANDROID_KEYSTORE)
+        gen.initialize(spec)
+        val kp = gen.generateKeyPair()
+        LogCollector.d(TAG, "generated ECDSA P-256 SSH keypair (alias=${SshKeyKind.ECDSA_P256.alias})")
+        return kp
+    }
+
+    private fun generateEd25519(): KeyPair {
+        val spec = KeyGenParameterSpec.Builder(
+            SshKeyKind.ED25519.alias,
             KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY
         )
             .setAlgorithmParameterSpec(ECGenParameterSpec("ed25519"))
@@ -163,7 +187,7 @@ object SshKeyManager {
         )
         gen.initialize(spec)
         val kp = gen.generateKeyPair()
-        LogCollector.d(TAG, "generated Ed25519 SSH keypair (alias=$KEY_ALIAS)")
+        LogCollector.d(TAG, "generated Ed25519 SSH keypair (alias=${SshKeyKind.ED25519.alias})")
         return kp
     }
 
@@ -191,7 +215,7 @@ object SshKeyManager {
     private fun encodeEd25519Wire(raw32: ByteArray): ByteArray {
         require(raw32.size == 32) { "Ed25519 pubkey must be 32 bytes, got ${raw32.size}" }
         val out = ByteArrayOutputStream()
-        out.writeSshString(SSH_KEY_TYPE.toByteArray(Charsets.US_ASCII))
+        out.writeSshString(SshKeyKind.ED25519.sshName.toByteArray(Charsets.US_ASCII))
         out.writeSshString(raw32)
         return out.toByteArray()
     }
