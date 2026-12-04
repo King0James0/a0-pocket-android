@@ -2,10 +2,6 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
-- **"Forget this server" must clear the stored key.** Stage 11's Forget clears `PocketServer.url` and
-  `.key`, which today live only in memory. Pairing (A3, Stage 12) adds the Keystore store. Bar: after a
-  Forget, a cold start finds no address and no key, proven by a unit test that goes red when the clear
-  is removed.
 - **"Forget this server" wraps to two lines at font scale 1.3** on the Settings screen (seen on the
   emulator, Stage 11). It is readable and it works. Bar: the button text fits one line at font scale
   1.3, or the two buttons stack.
