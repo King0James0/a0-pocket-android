@@ -40,8 +40,8 @@ android {
         applicationId = "io.github.king0james0.a0pocket"
         minSdk = 34
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val buildDate = SimpleDateFormat("yyyy-MM-dd").apply {
@@ -128,6 +128,7 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.aboutlibraries.compose.m3)
+    implementation(libs.markdown.renderer.m3)          // A0 replies drawn as markdown (bold, lists, code, tables)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)

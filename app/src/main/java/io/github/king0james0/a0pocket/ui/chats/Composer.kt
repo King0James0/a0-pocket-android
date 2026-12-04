@@ -2,7 +2,9 @@ package io.github.king0james0.a0pocket.ui.chats
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -10,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -18,6 +21,7 @@ import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,12 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import io.github.king0james0.a0pocket.chat.VoiceRecorder
 import io.github.king0james0.a0pocket.chats.Picked
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.ui.components.PocketButton
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** Returns true when the message left (or is queued); false keeps the text and files in the box. */
 typealias SendAction = suspend (text: String, files: List<Picked>, context: Context) -> Boolean
@@ -70,6 +76,18 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) recording = recorder.start() != null
     }
+    // A video (James, 2026-12-04): the phone's own camera app records it into the app's cache
+    var video by remember { mutableStateOf<File?>(null) }
+    val shoot = rememberLauncherForActivityResult(CaptureVideoCapped()) { ok ->
+        video?.takeIf { ok && it.length() > 0 }?.let { files += Picked(Uri.fromFile(it), it.name, "video/mp4") }
+    }
+    val camera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val f = File(File(context.cacheDir, "camera").apply { mkdirs() }, "video-${System.currentTimeMillis()}.mp4")
+            video = f
+            shoot.launch(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f))
+        }
+    }
 
     fun edit(v: String) {
         text = v
@@ -88,7 +106,9 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
         }
     }
 
-    Column(Modifier.fillMaxWidth().background(c.background).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // James 2026-12-04: the message box takes the full width; the tools sit on the lower row with Send
+    Column(Modifier.fillMaxWidth().background(c.background).padding(horizontal = 4.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (files.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             files.forEach { f ->
                 Row(Modifier.clip(RoundedCornerShape(999.dp)).background(c.fill).padding(start = 12.dp),
@@ -98,7 +118,15 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
                 }
             }
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(
+            value = text, onValueChange = ::edit, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text(if (recording) "Recording..." else "Message", color = c.textSecondary) },
+            shape = RoundedCornerShape(22.dp), maxLines = 6,
+            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = c.text, unfocusedTextColor = c.text,
+                focusedBorderColor = c.accent, unfocusedBorderColor = c.edge, cursorColor = c.accent,
+                focusedContainerColor = c.cardTop, unfocusedContainerColor = c.cardTop),
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { pick.launch("*/*") }) { Icon(Icons.Outlined.AttachFile, contentDescription = "Attach a file", tint = c.accent) }
             IconButton(onClick = {
                 if (!recording) mic.launch(Manifest.permission.RECORD_AUDIO)
@@ -111,24 +139,26 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
                     contentDescription = if (recording) "Stop recording" else "Record a voice note",
                     tint = if (recording) c.danger else c.accent)
             }
-            OutlinedTextField(
-                value = text, onValueChange = ::edit, modifier = Modifier.weight(1f),
-                placeholder = { Text(if (recording) "Recording..." else "Message", color = c.textSecondary) },
-                shape = RoundedCornerShape(22.dp), maxLines = 6,
-                colors = OutlinedTextFieldDefaults.colors(focusedTextColor = c.text, unfocusedTextColor = c.text,
-                    focusedBorderColor = c.accent, unfocusedBorderColor = c.edge, cursorColor = c.accent,
-                    focusedContainerColor = c.cardTop, unfocusedContainerColor = c.cardTop),
-            )
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            if ((running || paused) && onSteer != null) {
-                PocketButton("Steer", { take(onSteer) }, quiet = true)
-                PocketButton("Queue", { take(onSend) })
-            } else {
-                PocketButton("Send", { take(onSend) })
+            IconButton(onClick = { camera.launch(Manifest.permission.CAMERA) }) {
+                Icon(Icons.Outlined.Videocam, contentDescription = "Record a video", tint = c.accent)
+            }
+            Spacer(Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if ((running || paused) && onSteer != null) {
+                    PocketButton("Steer", { take(onSteer) }, quiet = true)
+                    PocketButton("Queue", { take(onSend) })
+                } else {
+                    PocketButton("Send", { take(onSend) })
+                }
             }
         }
     }
+}
+
+/** The camera app stops at 24 MB, because the plugin takes a file of at most 25 MB. */
+private class CaptureVideoCapped : ActivityResultContracts.CaptureVideo() {
+    override fun createIntent(context: Context, input: Uri): Intent =
+        super.createIntent(context, input).putExtra(MediaStore.EXTRA_SIZE_LIMIT, 24L * 1024 * 1024)
 }
 
 private fun picked(context: Context, uri: Uri): Picked {

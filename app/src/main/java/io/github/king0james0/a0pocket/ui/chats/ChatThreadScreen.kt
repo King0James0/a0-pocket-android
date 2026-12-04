@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.king0james0.a0pocket.chats.Bubble
 import io.github.king0james0.a0pocket.chats.ChatsHub
@@ -80,7 +81,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
     val scope = rememberCoroutineScope()
     if (contextId == null) {
         A0PocketScaffold(title = "New chat", onMenu = onMenu) { pad ->
-            Column(Modifier.fillMaxSize().padding(pad)) {
+            Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding())) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text("Type a message to start this chat.", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -111,7 +112,8 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
             }
         }
     }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad)) {
+        // the frame's side space is left out here: the list and the composer keep only their own 4 dp
+        Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding())) {
             if (view.gone) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text("This chat is no longer on the server.", color = c.textSecondary)
@@ -124,7 +126,8 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
             Box(Modifier.weight(1f).fillMaxWidth()) { SelectionContainer {
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.spacedBy(PocketSize.gap),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(PocketSize.gutter)) {
+                    // James 2026-12-04: only a little space at the sides, so the bubbles get the width
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = PocketSize.gutter)) {
                     if (view.olderAvailable) item {
                         DisableSelection {
                             PocketButton("Show older", { scope.launch { ChatsHub.store.older(contextId) } }, quiet = true)

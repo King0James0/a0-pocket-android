@@ -1,6 +1,6 @@
 # Third-party notices
 
-A0 Pocket 0.1.0 for Android includes the 135 libraries below in its release APK. The app's About screen lists the same libraries.
+A0 Pocket 0.1.1 for Android includes the 138 libraries below in its release APK. The app's About screen lists the same libraries.
 
 Made by `python tools/third_party_notice.py` from the release build's dependencies.
 
@@ -114,6 +114,8 @@ Made by `python tools/third_party_notice.py` from the release build's dependenci
 | zxing-android-embedded | `com.journeyapps:zxing-android-embedded:4.3.0` | Apache-2.0 |
 | AboutLibraries Compose Material 3 Library | `com.mikepenz:aboutlibraries-compose-m3-android:11.2.3` | Apache-2.0 |
 | AboutLibraries Core Library | `com.mikepenz:aboutlibraries-core-android:11.2.3` | Apache-2.0 |
+| Multiplatform Markdown Renderer | `com.mikepenz:multiplatform-markdown-renderer-android:0.28.0` | Apache-2.0 |
+| Multiplatform Markdown Renderer - Material 3 | `com.mikepenz:multiplatform-markdown-renderer-m3-android:0.28.0` | Apache-2.0 |
 | okhttp | `com.squareup.okhttp3:okhttp:4.12.0` | Apache-2.0 |
 | okio | `com.squareup.okio:okio-jvm:3.9.0` | Apache-2.0 |
 | coil-base | `io.coil-kt:coil-base:2.7.0` | Apache-2.0 |
@@ -139,6 +141,7 @@ Made by `python tools/third_party_notice.py` from the release build's dependenci
 | kotlinx-serialization-core | `org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3` | Apache-2.0 |
 | kotlinx-serialization-json | `org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.7.3` | Apache-2.0 |
 | JetBrains Java Annotations | `org.jetbrains:annotations:23.0.0` | Apache-2.0 |
+| markdown | `org.jetbrains:markdown-jvm:0.7.3` | Apache-2.0 |
 | SLF4J API Module | `org.slf4j:slf4j-api:2.0.13` | MIT |
 | SLF4J Simple Provider | `org.slf4j:slf4j-simple:2.0.13` | MIT |
 

@@ -1,0 +1,121 @@
+package io.github.king0james0.a0pocket.ui.chats
+
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.media3.common.MediaItem
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import java.io.File
+
+/**
+ * Full-screen viewers for a chat file (James, 2026-12-04): a picture with pinch zoom (a double tap resets it),
+ * and a small player for a video or a voice note with pause, rewind, forward and a time bar. Back or X closes.
+ */
+@Composable
+private fun FullScreen(onClose: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    // The dialog window starts BELOW the status bar yet keeps the full screen height, so its last status-bar-height
+    // is off the screen, and its own insets read 0 (MEASURED on the emulator: a picture sat 65 px low, the player's
+    // time row was cut off; decorFitsSystemWindows = false changed nothing). So the status bar's and the gesture
+    // bar's heights are read here, in the screen's composition, and kept clear at the dialog's bottom.
+    val bottom = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() +
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            Box(Modifier.fillMaxSize().padding(bottom = bottom)) { content() }
+            IconButton(onClick = onClose, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                Icon(Icons.Outlined.Close, contentDescription = "Close", tint = Color.White)
+            }
+        }
+    }
+}
+
+@Composable
+fun PictureViewer(bitmap: Bitmap, onClose: () -> Unit) = FullScreen(onClose) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val zoom = rememberTransformableState { by, pan, _ ->
+        scale = (scale * by).coerceIn(1f, 6f)
+        offset = if (scale == 1f) Offset.Zero else offset + pan
+    }
+    Image(bitmap.asImageBitmap(), contentDescription = "Picture", contentScale = ContentScale.Fit,
+        modifier = Modifier.fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { scale = 1f; offset = Offset.Zero }) }
+            .transformable(zoom)
+            .graphicsLayer(scaleX = scale, scaleY = scale, translationX = offset.x, translationY = offset.y))
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerViewer(file: File, sound: Boolean, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val player = remember(file) {
+        ExoPlayer.Builder(context).build().apply {
+            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    FullScreen(onClose) {
+        AndroidView(modifier = Modifier.fillMaxSize(), factory = {
+            PlayerView(it).apply {
+                this.player = player
+                setShowNextButton(false)
+                setShowPreviousButton(false)
+                if (sound) {                     // nothing to look at: the controls stay on screen
+                    controllerShowTimeoutMs = 0
+                    controllerHideOnTouch = false
+                    showController()
+                }
+            }
+        })
+        if (sound) Column(Modifier.align(Alignment.Center).padding(bottom = 320.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(Icons.Outlined.GraphicEq, contentDescription = null, tint = Color.White, modifier = Modifier.size(96.dp))
+            Text("Voice note", style = MaterialTheme.typography.titleMedium, color = Color.White)
+        }
+    }
+}
