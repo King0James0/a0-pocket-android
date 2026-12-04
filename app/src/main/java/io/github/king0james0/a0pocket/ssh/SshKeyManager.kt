@@ -22,7 +22,7 @@ import java.security.spec.ECGenParameterSpec
  *
  * Uses Ed25519: supported on Android 13+ (API 33+) with
  * KeyProperties.KEY_ALGORITHM_EC + ECGenParameterSpec("ed25519"). The
- * Seeker confirms support (min SDK is 34). Smaller keys, smaller
+ * Many phones support it (min SDK is 34). Smaller keys, smaller
  * signatures, accepted by OpenSSH server out of the box.
  *
  * Where the Keystore refuses Ed25519 (the API 35 emulator does), the key is

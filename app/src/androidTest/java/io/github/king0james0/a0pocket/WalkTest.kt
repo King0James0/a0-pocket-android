@@ -59,7 +59,7 @@ class WalkTest {
     /** The drawer opens with its button only: a swipe from the left edge is Android's Back gesture. */
     private fun drawer(item: String) { ui.onNodeWithContentDescription("Open chats").performClick(); tap(item) }
 
-    /** OPTION B (J42): pairs through the REAL "Type the code" screen, then makes one task with the key that screen kept. */
+    /** Pairs through the REAL "Type the code" screen, then makes one task with the key that screen kept. */
     private fun pairOnScreen(url: String, code: String) {
         tap("Type")
         type("Address", url)

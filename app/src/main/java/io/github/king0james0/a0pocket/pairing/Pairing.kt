@@ -18,7 +18,7 @@ object Pairing {
     /** The QR's format version (CONTRACT: `"a0pocket": 1`; an app refuses another number). */
     const val QR_FORMAT = 1
 
-    /** James's wording B (J25) for an `http://` address, on the QR path and the typed path alike. */
+    /** The sentence for an `http://` address, on the QR path and the typed path alike. */
     const val HTTP_REFUSED = "This address starts with http://. A0 Pocket needs https://. " +
         "Reach your Agent Zero over HTTPS: with Tailscale's HTTPS, or a reverse proxy that has a certificate."
 

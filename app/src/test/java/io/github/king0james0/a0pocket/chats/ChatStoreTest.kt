@@ -20,7 +20,7 @@ import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-/** The chat store's guards: each test names the old app's fixed bug it keeps (J34b H2-guards.md). */
+/** The chat store's guards: each test names the old app's fixed bug it keeps. */
 class ChatStoreTest {
     private class Fake : ChatBackend {
         var running = false

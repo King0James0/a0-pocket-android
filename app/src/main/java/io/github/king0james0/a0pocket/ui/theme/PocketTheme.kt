@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 /**
- * The look James picked (plan DA8, item A4): Porcelain in light mode and Graphite in dark mode, ONE family.
+ * The app's look: Porcelain in light mode and Graphite in dark mode, ONE family.
  * The same shapes, type and spacing in both; only these colours differ. Values are the design canvas's
  * (boards Main = Porcelain, Graphite-Core = Graphite).
  */

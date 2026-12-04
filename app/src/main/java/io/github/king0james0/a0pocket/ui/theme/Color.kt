@@ -29,8 +29,8 @@ object A0PocketColors {
     val TextSecondary: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.textSecondary
     val TextDisabled: Color @Composable @ReadOnlyComposable get() = LocalPocket.current.textDisabled
 
-    // File-type chips: one set for both modes, each darkened just enough for white text at 4.6:1 (J34b,
-    // measured with the WCAG formula; Code, Audio, Video and Generic already passed). Page/fold are the paper.
+    // File-type chips: one set for both modes, each darkened just enough for white text at 4.6:1 (measured
+    // with the WCAG formula; Code, Audio, Video and Generic already passed). Page/fold are the paper.
     val BadgePage = Color(0xFFECEDEF)
     val BadgePageFold = Color(0xFFC7CACE)
     val BadgePdf = Color(0xFFDC3427)

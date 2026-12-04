@@ -67,7 +67,7 @@ data class ChatView(
 /**
  * Every chat's state, kept PER CHAT (old bug B11: one shared "streaming" flag showed chat A's pause pill
  * on chat B). [subscribe] is LiveLine.subscribe; [advance] keeps the live line's resume point current.
- * The guards from the old app's fixed bugs (J34b H2-guards.md) are named where they apply.
+ * The guards from the old app's fixed bugs are named where they apply.
  */
 class ChatStore(
     private val backend: ChatBackend,

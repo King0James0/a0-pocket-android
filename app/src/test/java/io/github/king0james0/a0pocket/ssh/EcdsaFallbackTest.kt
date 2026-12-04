@@ -15,7 +15,7 @@ import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
-/** The ECDSA P-256 fallback for phones whose Keystore refuses Ed25519 (J62). */
+/** The ECDSA P-256 fallback for phones whose Keystore refuses Ed25519. The message text below is what ssh-keygen signed, so it stays as it is. */
 class EcdsaFallbackTest {
     // A throwaway key from `ssh-keygen -t ecdsa -b 256` (OpenSSH 10.5, 2026-12-03): its .pub line, and the same
     // public key from `ssh-keygen -e -m PKCS8` (X.509 SubjectPublicKeyInfo, what the Keystore's getEncoded() gives).
