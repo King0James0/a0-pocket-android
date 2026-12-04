@@ -1,15 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The A0 Pocket icon, option 1 (Graphite): a pocket with one dot above it (DA8, the design board AppIcon). -->
+<!-- The A0 Pocket icon, option 3 (Amber): a pocket with one dot above it. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="#FFB547"
+        android:fillColor="#22262D"
         android:pathData="M47.52,36.72 A6.48,6.48 0 1 1 60.48,36.72 A6.48,6.48 0 1 1 47.52,36.72 Z" />
     <path
-        android:fillColor="#F2F4F8"
+        android:fillColor="#22262D"
         android:fillType="evenOdd"
         android:pathData="M41.04,49.68 H66.96 A5.76,5.76 0 0 1 72.72,55.44 V58.32 A18,18 0 0 1 54.72,76.32 H53.28 A18,18 0 0 1 35.28,58.32 V55.44 A5.76,5.76 0 0 1 41.04,49.68 Z M41.04,54 H66.96 A1.44,1.44 0 0 1 68.4,55.44 V58.32 A13.68,13.68 0 0 1 54.72,72 H53.28 A13.68,13.68 0 0 1 39.6,58.32 V55.44 A1.44,1.44 0 0 1 41.04,54 Z" />
 </vector>
