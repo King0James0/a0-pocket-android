@@ -61,6 +61,9 @@ object BiometricGate {
             BiometricManager.Authenticators.DEVICE_CREDENTIAL
         val canAuth = bm.canAuthenticate(allowed)
         if (canAuth != BiometricManager.BIOMETRIC_SUCCESS) {
+            // No lock to ask for (C2 = A: such a phone keeps the terminal open). Count it as an unlock, so the
+            // terminal's own isUnlocked() check agrees; without this the tab stayed "Terminal locked" for good.
+            lastUnlockAtMs = System.currentTimeMillis()
             return Result.Unavailable
         }
 
