@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.king0james0.a0pocket.api.PocketApi
 import io.github.king0james0.a0pocket.api.models.PocketSchedule
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.live.PocketServer
@@ -66,7 +67,7 @@ class WalkTest {
         type("Code", code)
         tap("Pair")
         waitFor("a kept key after Pair") { PocketServer.key != null }
-        taskName = "walk task"
+        taskName = "walk task ${System.currentTimeMillis() % 1_000_000}"   // its own name: a rerun on the same server finds only its own card
         runBlocking { ChatsHub.api().taskCreate(taskName, "say hi", PocketSchedule("0", "3")) }
     }
 
@@ -112,7 +113,7 @@ class WalkTest {
         ui.onNodeWithContentDescription("Back").performClick()
 
         // settings: the contract, then forget the server, which ends on the first screen
-        drawer("Settings"); see("Contract", exact = true); see("1.0", exact = true)
+        drawer("Settings"); see("Contract", exact = true); see(PocketApi.CONTRACT, exact = true)
         tap("Forget this server"); tap("Forget")
         see("Scan the code")
     }
