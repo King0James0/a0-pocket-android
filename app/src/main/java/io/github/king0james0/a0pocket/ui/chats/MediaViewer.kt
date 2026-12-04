@@ -49,7 +49,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import java.io.File
 
 /**
  * Full-screen viewers for a chat file (James, 2026-12-04): a picture with pinch zoom (a double tap resets it),
@@ -90,11 +89,11 @@ fun PictureViewer(bitmap: Bitmap, onClose: () -> Unit) = FullScreen(onClose) {
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerViewer(file: File, sound: Boolean, onClose: () -> Unit) {
+fun PlayerViewer(media: Uri, sound: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
-    val player = remember(file) {
+    val player = remember(media) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+            setMediaItem(MediaItem.fromUri(media))
             prepare()
             playWhenReady = true
         }

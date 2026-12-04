@@ -25,6 +25,7 @@ class PocketApiTest {
         val body = fake.seen.single().body!!
         assertEquals(0, opened)                                   // the fake never sent it: nothing was read
         assertEquals(size.toLong(), body.contentLength())         // a Content-Length, never chunked (411)
+        assertTrue(body.isOneShot())                              // OkHttp never repeats it: a repeat is one more copy
         val sent = okio.Buffer().also { body.writeTo(it) }.readByteArray()
         assertEquals(1, opened)
         assertTrue(sent.contentEquals(data))

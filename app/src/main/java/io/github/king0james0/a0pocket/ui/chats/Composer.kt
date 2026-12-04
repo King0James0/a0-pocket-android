@@ -9,6 +9,8 @@ import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -43,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import io.github.king0james0.a0pocket.chat.VoiceRecorder
+import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.chats.Picked
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.ui.components.PocketButton
@@ -60,7 +63,8 @@ typealias SendAction = suspend (text: String, files: List<Picked>, context: Cont
  * The screen around it applies the keyboard inset ONCE (B6: MainScaffold's imePadding).
  */
 @Composable
-fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: SendAction, onSteer: SendAction?) {
+fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: SendAction, onSteer: SendAction?,
+             uploading: ChatsHub.Upload? = null) {
     val c = LocalPocket.current
     val context = LocalContext.current
     val key = contextId.orEmpty()
@@ -70,8 +74,8 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     val recorder = remember { VoiceRecorder(context.applicationContext) }
     var recording by remember { mutableStateOf(false) }
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { files += picked(context, it) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        files += uris.map { picked(context, it) }                   // James 2026-12-04: more than one file at a time
     }
     fun stopVoice() {
         recording = false
@@ -99,7 +103,7 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     }
 
     fun take(action: SendAction) {
-        if (text.isBlank() && files.isEmpty()) return
+        if (text.isBlank() && files.isEmpty() || uploading != null) return     // one send at a time (ChatsHub.sendOnce)
         val sent = text.trim()
         val with = files.toList()
         scope.launch {
@@ -113,7 +117,8 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     // James 2026-12-04: the message box takes the full width; the tools sit on the lower row with Send
     Column(Modifier.fillMaxWidth().background(c.background).padding(horizontal = 4.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (files.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        uploading?.let { Progress(it.sent, it.total, "Sending ${it.name}:", c.text, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) }
+        if (files.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             files.forEach { f ->
                 Row(Modifier.clip(RoundedCornerShape(999.dp)).background(c.fill).padding(start = 12.dp),
                     verticalAlignment = Alignment.CenterVertically) {

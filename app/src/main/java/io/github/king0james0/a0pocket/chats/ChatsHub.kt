@@ -11,7 +11,10 @@ import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.live.PocketServer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,7 +71,7 @@ object ChatsHub {
             api().chatSend(null, text).contextId
         } else {
             val made = api().chatCreate().chat.id
-            val names = upload(context, made, files)
+            val names = upload(context, made, files, key = "")
             api().chatSend(made, text, names)
             made
         }
@@ -94,14 +97,47 @@ object ChatsHub {
      * Each file is streamed from where it is. A file whose size its app does not tell is copied to the cache
      * first, so the upload can send a Content-Length (the plugin refuses a body without one).
      */
-    suspend fun upload(context: Context, contextId: String, files: List<Picked>): List<String> = files.map { f ->
-        val r = context.contentResolver
+    /** One running upload: the file's name, the bytes sent, and its size. */
+    data class Upload(val name: String, val sent: Long, val total: Long)
+
+    private val _uploads = MutableStateFlow<Map<String, Upload>>(emptyMap())
+    /** The running upload of each chat (key: its id, "" for a New chat), for the composer's bar. */
+    val uploads: StateFlow<Map<String, Upload>> = _uploads
+    private val sending = java.util.concurrent.ConcurrentHashMap<String, Deferred<*>>()
+    private val local = java.util.concurrent.ConcurrentHashMap<String, android.net.Uri>()
+
+    /**
+     * Runs [work] (the uploads and the send) in the app's own scope, once per chat at a time. Before, it ran in the
+     * composer's scope: a rebuilt screen (MEASURED on James's phone, 10:34:23) cancelled the send while its uploads
+     * went on, and each extra tap on Send started one more full upload (6 copies of a 365 MB video on the
+     * server). A call while one runs gets null and starts nothing; a caller that goes away does not stop [work].
+     */
+    suspend fun <T : Any> sendOnce(key: String, work: suspend () -> T?): T? {
+        val mine = scope.async(start = CoroutineStart.LAZY) {
+            try { work() } finally { sending.remove(key); _uploads.value = _uploads.value - key }
+        }
+        if (sending.putIfAbsent(key, mine) != null) { mine.cancel(); return null }
+        mine.start()
+        return mine.await()
+    }
+
+    /**
+     * The phone's own copy of an attachment it sent or played: no download for it. A camera recording or a voice note
+     * moves into the download cache when it is sent; a picked file is played from where it is, while the app runs.
+     */
+    fun localCopy(context: Context, contextId: String, name: String): android.net.Uri? =
+        downloaded(context, contextId, name).takeIf { it.length() > 0 }?.let(android.net.Uri::fromFile)
+            ?: local["$contextId/$name"]
+
+    suspend fun upload(context: Context, contextId: String, files: List<Picked>, key: String = contextId): List<String> = files.map { f ->
+        val app = context.applicationContext
+        val r = app.contentResolver
         val unreadable = PocketApiException(0, "bad_attachment", "This file cannot be read.")
         var copy: File? = null
         val size = withContext(Dispatchers.IO) {
             val told = runCatching { r.openAssetFileDescriptor(f.uri, "r")?.use { it.length } }.getOrNull() ?: -1L
             if (told >= 0) told else {
-                val c = File(File(context.cacheDir, "uploads").apply { mkdirs() }, "${System.nanoTime()}.part")
+                val c = File(File(app.cacheDir, "uploads").apply { mkdirs() }, "${System.nanoTime()}.part")
                 copy = c
                 (r.openInputStream(f.uri) ?: throw unreadable).use { input -> c.outputStream().use { input.copyTo(it) } }
                 c.length()
@@ -110,11 +146,24 @@ object ChatsHub {
         try {
             if (size > PocketApi.MAX_UPLOAD)
                 throw PocketApiException(413, "body_too_large", "${f.name} is larger than 500 MB, the most a file can be.")
-            val name = api().attachmentUpload(contextId, f.name, size) {
+            _uploads.value = _uploads.value + (key to Upload(f.name, 0, size))
+            var told = 0L
+            val name = api().attachmentUpload(contextId, f.name, size, sent = { s ->
+                if (s - told >= 512 * 1024 || s == size) { told = s; _uploads.value = _uploads.value + (key to Upload(f.name, s, size)) }
+            }) {
                 copy?.inputStream() ?: r.openInputStream(f.uri) ?: throw java.io.FileNotFoundException(f.name)
             }.name
-            if (f.mime?.startsWith("video/") == true) withContext(Dispatchers.IO) {   // the still from the phone's own copy
-                VideoStill.save(context, contextId, name) { m -> copy?.let { m.setDataSource(it.path) } ?: m.setDataSource(context, f.uri) }
+            withContext(Dispatchers.IO) {
+                if (f.mime?.startsWith("video/") == true)                  // the still from the phone's own copy
+                    VideoStill.save(app, contextId, name) { m -> copy?.let { m.setDataSource(it.path) } ?: m.setDataSource(app, f.uri) }
+                val keep = downloaded(app, contextId, name)
+                val path = f.uri.path
+                when {
+                    copy != null -> { keep.parentFile?.mkdirs(); if (copy!!.renameTo(keep)) copy = null }
+                    f.uri.scheme == "file" && path != null && path.startsWith(app.cacheDir.path) ->
+                        { keep.parentFile?.mkdirs(); File(path).renameTo(keep) }       // a recording: moved, not copied
+                    else -> local["$contextId/$name"] = f.uri
+                }
             }
             name
         } finally {

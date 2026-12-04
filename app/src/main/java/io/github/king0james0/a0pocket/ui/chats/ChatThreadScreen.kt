@@ -88,8 +88,9 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                 val failed by ChatsHub.error.collectAsStateWithLifecycle()          // B9: a failed create says so
                 failed?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
-                Composer(contextId = null, running = false, paused = false, onSend = { text, files, context ->
-                    ChatsHub.firstSend(context, text, files)?.let { onCreated(it); true } ?: false
+                val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
+                Composer(contextId = null, running = false, paused = false, uploading = uploads[""], onSend = { text, files, context ->
+                    ChatsHub.sendOnce("") { ChatsHub.firstSend(context, text, files) }?.let { onCreated(it); true } ?: false
                 }, onSteer = null)
             }
         }
@@ -147,16 +148,21 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
             } }
             view.error?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
-            Composer(contextId = contextId, running = view.running, paused = view.paused,
+            val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
+            Composer(contextId = contextId, running = view.running, paused = view.paused, uploading = uploads[contextId],
                 onSend = { text, files, context ->
-                    runCatching { ChatsHub.upload(context, contextId, files) }
-                        .onFailure { ChatsHub.store.note(contextId, "Not sent: ${it.message}") }
-                        .map { ChatsHub.store.send(contextId, text, it) }.isSuccess
+                    ChatsHub.sendOnce(contextId) {
+                        runCatching { ChatsHub.upload(context, contextId, files) }
+                            .onFailure { ChatsHub.store.note(contextId, "Not sent: ${it.message}") }
+                            .map { ChatsHub.store.send(contextId, text, it) }.isSuccess
+                    } == true
                 },
                 onSteer = { text, files, context ->
-                    runCatching { ChatsHub.upload(context, contextId, files) }
-                        .onFailure { ChatsHub.store.note(contextId, "Not sent: ${it.message}") }
-                        .map { ChatsHub.store.steer(contextId, text, it) }.getOrDefault(false)
+                    ChatsHub.sendOnce(contextId) {
+                        runCatching { ChatsHub.upload(context, contextId, files) }
+                            .onFailure { ChatsHub.store.note(contextId, "Not sent: ${it.message}") }
+                            .map { ChatsHub.store.steer(contextId, text, it) }.getOrDefault(false)
+                    } == true
                 })
         }
     }

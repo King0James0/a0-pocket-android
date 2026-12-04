@@ -107,13 +107,29 @@ class PocketApi(
     /**
      * A file of [size] bytes, streamed from [open] with a Content-Length (a chunked body is 411); at most
      * [MAX_UPLOAD] (413). Streamed, not read into memory: a 500 MB video does not fit in the app's memory.
+     * One-shot: OkHttp never sends it a second time by itself (a repeat is a second copy on the server).
+     * [sent] gets the bytes sent so far.
      */
-    suspend fun attachmentUpload(contextId: String, filename: String, size: Long, open: () -> InputStream) = call(
+    suspend fun attachmentUpload(contextId: String, filename: String, size: Long, sent: (Long) -> Unit = {},
+                                 open: () -> InputStream) = call(
         request("attachment_upload?context_id=${enc(contextId)}&filename=${enc(filename)}", keyed = true)
             .post(object : RequestBody() {
                 override fun contentType() = OCTETS
                 override fun contentLength() = size
-                override fun writeTo(sink: BufferedSink) { open().source().use { sink.writeAll(it) } }
+                override fun isOneShot() = true
+                override fun writeTo(sink: BufferedSink) {
+                    open().source().use { src ->
+                        val buf = okio.Buffer()
+                        var done = 0L
+                        while (true) {
+                            val n = src.read(buf, 64 * 1024)
+                            if (n < 0) break
+                            sink.write(buf, n)
+                            done += n
+                            sent(done)
+                        }
+                    }
+                }
             }).build(),
         PocketUploaded.serializer(),
     )

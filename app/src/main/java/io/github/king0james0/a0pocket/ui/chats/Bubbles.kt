@@ -1,6 +1,7 @@
 package io.github.king0james0.a0pocket.ui.chats
 
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -133,35 +134,41 @@ private data class Loading(val got: Long, val total: Long)
  * 2026-12-04), and [content] gets the download's progress to show; a second tap while it runs does nothing.
  */
 @Composable
-private fun Played(contextId: String, name: String, onOpen: @Composable (File, () -> Unit) -> Unit,
+private fun Played(contextId: String, name: String, onOpen: @Composable (Uri, () -> Unit) -> Unit,
                    content: @Composable (tap: () -> Unit, loading: Loading?) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var file by remember(name) { mutableStateOf<File?>(null) }
+    var media by remember(name) { mutableStateOf<Uri?>(null) }
     var loading by remember(name) { mutableStateOf<Loading?>(null) }
     content({
-        if (loading == null) scope.launch {
+        val own = ChatsHub.localCopy(context, contextId, name)          // a file this phone sent: no download
+        if (own != null) media = own
+        else if (loading == null) scope.launch {
             loading = Loading(0, -1)
             runCatching { ChatsHub.fetch(context, contextId, name) { got, total -> loading = Loading(got, total) } }
-                .onSuccess { file = it }
+                .onSuccess { media = Uri.fromFile(it) }
                 .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }   // B17
             loading = null
         }
     }, loading)
-    file?.let { f -> onOpen(f) { file = null } }
+    media?.let { m -> onOpen(m) { media = null } }
 }
 
-/** A bar and "12 of 282 MB" while a file downloads. */
 @Composable
-private fun Progress(loading: Loading, color: Color, modifier: Modifier = Modifier) {
+private fun Progress(loading: Loading, color: Color, modifier: Modifier = Modifier) =
+    Progress(loading.got, loading.total, "Downloading", color, modifier)
+
+/** A bar and "Downloading 12 of 282 MB" (or "Sending video.mp4: ...") while a file moves. */
+@Composable
+internal fun Progress(got: Long, total: Long, verb: String, color: Color, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val track = color.copy(alpha = 0.3f)
-        if (loading.total > 0) LinearProgressIndicator(progress = { loading.got.toFloat() / loading.total },
+        if (total > 0) LinearProgressIndicator(progress = { got.toFloat() / total },
             modifier = Modifier.fillMaxWidth(), color = color, trackColor = track)
         else LinearProgressIndicator(Modifier.fillMaxWidth(), color = color, trackColor = track)
         val mb = { b: Long -> if (b < 10L * 1024 * 1024) "%.1f".format(b / 1048576.0) else (b / 1048576).toString() }
-        Text(if (loading.total > 0) "Downloading ${mb(loading.got)} of ${mb(loading.total)} MB" else "Downloading ${mb(loading.got)} MB",
-            style = MaterialTheme.typography.labelSmall, color = color)
+        Text(if (total > 0) "$verb ${mb(got)} of ${mb(total)} MB" else "$verb ${mb(got)} MB",
+            style = MaterialTheme.typography.labelSmall, color = color, maxLines = 1)
     }
 }
 
