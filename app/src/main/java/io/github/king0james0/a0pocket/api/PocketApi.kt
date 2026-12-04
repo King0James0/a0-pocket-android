@@ -93,7 +93,7 @@ class PocketApi(
     suspend fun chatSend(contextId: String?, text: String, attachments: List<String> = emptyList()) =
         post("chat_send", sendBody(contextId, text, attachments), PocketSent.serializer())
 
-    /** Steer: the text joins the running turn (CONTRACT `chat_intervene`). */
+    /** "Send now": the text joins the running turn (CONTRACT `chat_intervene`). */
     suspend fun chatIntervene(contextId: String, text: String, attachments: List<String> = emptyList()) =
         post("chat_intervene", sendBody(contextId, text, attachments), PocketSent.serializer())
 

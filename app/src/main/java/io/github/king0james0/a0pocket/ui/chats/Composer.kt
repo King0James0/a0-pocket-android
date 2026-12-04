@@ -55,7 +55,8 @@ typealias SendAction = suspend (text: String, files: List<Picked>, context: Cont
 /**
  * The composer. The draft is kept PER CHAT in ConfigManager on every change (B18: it survives a rotation,
  * leaving the app, the app being killed and a chat switch). While the agent works the user picks:
- * "Queue" (the next turn, the app's queue) or "Steer" (joins the running turn: chat_intervene).
+ * "Send next" (the next turn, the app's queue) or "Send now" (joins the running turn: chat_intervene). The
+ * labels were "Queue" and "Steer" until James said "steer" did not make sense (2026-12-04, his pick A).
  * The screen around it applies the keyboard inset ONCE (B6: MainScaffold's imePadding).
  */
 @Composable
@@ -143,8 +144,8 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if ((running || paused) && onSteer != null) {
-                    PocketButton("Steer", { take(onSteer) }, quiet = true)
-                    PocketButton("Queue", { take(onSend) })
+                    PocketButton("Send now", { take(onSteer) }, quiet = true)
+                    PocketButton("Send next", { take(onSend) })
                 } else {
                     PocketButton("Send", { take(onSend) })
                 }
