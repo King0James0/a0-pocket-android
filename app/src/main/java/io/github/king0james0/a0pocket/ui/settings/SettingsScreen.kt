@@ -55,7 +55,7 @@ import java.io.File
  * server, and no value can hide this screen: the drawer always opens it.
  */
 @Composable
-fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
     LaunchedEffect(Unit) { viewModel.refresh() }
     A0PocketScaffold(title = "Settings", onMenu = onMenu, actions = { BellAction() }) { pad ->
         Column(
@@ -66,6 +66,10 @@ fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, viewModel: Setti
             LookCard()
             TargetCard(viewModel::saveTarget)
             ProfileCard()
+            PocketCard(modifier = Modifier.fillMaxWidth()) {
+                Title("About", "The app's version, its credit to Agent Zero, and the licences of its libraries.")
+                PocketButton(text = "About A0 Pocket", onClick = onAbout, quiet = true, modifier = Modifier.fillMaxWidth())
+            }
         }
     }
 }

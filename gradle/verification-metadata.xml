@@ -6,6 +6,10 @@
   oss-parent 7; oss-parent 9, which the build tools already used and the org.sonatype.oss line now
   also verifies), each against the checksum Maven Central publishes next to the file. Central publishes
   .sha1 (and .md5) for these, no .sha256: e.g. https://repo1.maven.org/maven2/junit/junit/4.13.2/.
+  Also verified: AboutLibraries 11.2.3 (the About screen's licence list): its core and compose-m3 libraries
+  with their Android variants, against the .sha256 Maven Central publishes; its Gradle plugin and the
+  plugin's marker, against the .sha1 the Gradle Plugin Portal publishes (the portal has no .sha256 for
+  them); and the plugin's own dependency ivy 2.5.2, a new group, against Central's .sha256.
   Trusted without an entry: every other group. They are the build's existing toolchain (Android Gradle
   Plugin, Kotlin, AndroidX, the libraries in gradle/libs.versions.toml), unchanged from the build this
   app was copied from. A new dependency group gets its own component here when it is added.
@@ -17,7 +21,7 @@
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
-         <trust group="^(?!junit$|org[.]hamcrest$|io[.]socket$|org[.]sonatype[.]oss$).*$" regex="true" reason="the existing toolchain; see the comment above"/>
+         <trust group="^(?!junit$|org[.]hamcrest$|io[.]socket$|org[.]sonatype[.]oss$|com[.]mikepenz([.].*)?$|org[.]apache[.]ivy$).*$" regex="true" reason="the existing toolchain; see the comment above"/>
       </trusted-artifacts>
    </configuration>
    <components>
@@ -66,6 +70,65 @@
       <component group="org.sonatype.oss" name="oss-parent" version="9">
          <artifact name="oss-parent-9.pom">
             <sha1 value="e5cdc4d23b86d79c436f16fed20853284e868f65" origin="Maven Central oss-parent-9.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="com.mikepenz" name="aboutlibraries-compose-m3" version="11.2.3">
+         <artifact name="aboutlibraries-compose-m3-11.2.3.module">
+            <sha256 value="d479f62c8f129a98b76aaf9243f0fcfeb0ba1e94f549ab976d52e23604ac6487" origin="Maven Central aboutlibraries-compose-m3-11.2.3.module.sha256"/>
+         </artifact>
+         <artifact name="aboutlibraries-compose-m3-metadata-11.2.3.jar">
+            <sha256 value="fbf30b6bb1e94d0dc2a2c6fd89e48427b6b735ba04c69593775ce236b1cb3528" origin="Maven Central aboutlibraries-compose-m3-11.2.3.jar.sha256"/>
+         </artifact>
+      </component>
+      <component group="com.mikepenz" name="aboutlibraries-compose-m3-android" version="11.2.3">
+         <artifact name="aboutlibraries-compose-m3-android-11.2.3.module">
+            <sha256 value="51fb2e462ede991964fac5ee5ef4e891d398faa7c6cf3da676d4d28da2e4b3d1" origin="Maven Central aboutlibraries-compose-m3-android-11.2.3.module.sha256"/>
+         </artifact>
+         <artifact name="aboutlibraries-compose-m3-android-11.2.3.pom">
+            <sha256 value="ac220228c8f3e9927bb9f1129f6ec0c215ab86a1cbbcadf4699da995e58a4ee5" origin="Maven Central aboutlibraries-compose-m3-android-11.2.3.pom.sha256"/>
+         </artifact>
+         <artifact name="aboutlibraries-compose-m3-release.aar">
+            <sha256 value="72e6ce8e370374d3c54ce868fbc942d9e03cc6174af17dba2fd54475c1522baa" origin="Maven Central aboutlibraries-compose-m3-android-11.2.3.aar.sha256"/>
+         </artifact>
+      </component>
+      <component group="com.mikepenz" name="aboutlibraries-core" version="11.2.3">
+         <artifact name="aboutlibraries-core-11.2.3.module">
+            <sha256 value="d367294455204ddd3e51566a313306cbbeda170e73475d1a3627113d12ff2a61" origin="Maven Central aboutlibraries-core-11.2.3.module.sha256"/>
+         </artifact>
+         <artifact name="aboutlibraries-core-metadata-11.2.3.jar">
+            <sha256 value="3ffbdf0b362b03509bbbc02c3a6a1b83cdd026efe3fa44bb222da2c1c2ec0fc3" origin="Maven Central aboutlibraries-core-11.2.3.jar.sha256"/>
+         </artifact>
+      </component>
+      <component group="com.mikepenz" name="aboutlibraries-core-android" version="11.2.3">
+         <artifact name="aboutlibraries-core-android-11.2.3.module">
+            <sha256 value="4a9a62d563bba996a8af1067c01877c52c2e83c38ceced615803a58820b9e32f" origin="Maven Central aboutlibraries-core-android-11.2.3.module.sha256"/>
+         </artifact>
+         <artifact name="aboutlibraries-core-android-11.2.3.pom">
+            <sha256 value="e8802fb06d01eff4651d910417d595cdf64fac3bac18b1452f56a8667b45d1e7" origin="Maven Central aboutlibraries-core-android-11.2.3.pom.sha256"/>
+         </artifact>
+         <artifact name="aboutlibraries-core-release.aar">
+            <sha256 value="92e64f8dd572fde8985a8a92915d20eb09b7b3ac2fdc90d552ac66983d8f145d" origin="Maven Central aboutlibraries-core-android-11.2.3.aar.sha256"/>
+         </artifact>
+      </component>
+      <component group="com.mikepenz.aboutlibraries.plugin" name="aboutlibraries-plugin" version="11.2.3">
+         <artifact name="aboutlibraries-plugin-11.2.3.jar">
+            <sha1 value="aaa6f95acae810e9bd918f4768735f51c142983c" origin="Gradle Plugin Portal aboutlibraries-plugin-11.2.3.jar.sha1"/>
+         </artifact>
+         <artifact name="aboutlibraries-plugin-11.2.3.pom">
+            <sha1 value="93972b1a5acca8a5bda61611475687697f9c05d4" origin="Gradle Plugin Portal aboutlibraries-plugin-11.2.3.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="com.mikepenz.aboutlibraries.plugin" name="com.mikepenz.aboutlibraries.plugin.gradle.plugin" version="11.2.3">
+         <artifact name="com.mikepenz.aboutlibraries.plugin.gradle.plugin-11.2.3.pom">
+            <sha1 value="3e7c278dfb3b2466f58b1424c49286289ad856fc" origin="Gradle Plugin Portal com.mikepenz.aboutlibraries.plugin.gradle.plugin-11.2.3.pom.sha1"/>
+         </artifact>
+      </component>
+      <component group="org.apache.ivy" name="ivy" version="2.5.2">
+         <artifact name="ivy-2.5.2.jar">
+            <sha256 value="98428d545ea63cd9a0aaf255caf42cb8cb64fe430dbb5e709aed536d4daeed04" origin="Maven Central ivy-2.5.2.jar.sha256"/>
+         </artifact>
+         <artifact name="ivy-2.5.2.pom">
+            <sha256 value="4ab2161fade3d841e9d87f2255f7607cb88709c6c848f7fb25d06691dd956e44" origin="Maven Central ivy-2.5.2.pom.sha256"/>
          </artifact>
       </component>
    </components>

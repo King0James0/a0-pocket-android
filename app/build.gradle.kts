@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.aboutlibraries)              // the About screen's licence list (house rule 24)
 }
 
 android {
@@ -82,6 +83,7 @@ dependencies {
     implementation(libs.androidx.material3)
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.aboutlibraries.compose.m3)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.biometric)
     implementation(libs.androidx.fragment)
