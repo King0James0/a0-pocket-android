@@ -114,7 +114,47 @@ data class PocketChat(
     @SerialName("log_guid") val logGuid: String = "",
     @SerialName("log_version") val logVersion: Int = 0,
     @SerialName("made_by_phone") val madeByPhone: Boolean = false,
+    val pinned: Boolean = false,                   // (1.1) chats_list only
+    val archived: Boolean = false,                 // (1.1) chats_list only
 )
+
+@Serializable
+data class PocketProfile(val name: String, val label: String = "")
+
+@Serializable
+data class PocketPresets(
+    val effective: String? = null,
+    @SerialName("chosen_here") val chosenHere: Boolean = false,
+    val allowed: Boolean = false,
+    val names: List<String> = emptyList(),
+)
+
+/** (1.1) `chat_info` and `chat_update`: the open chat's menu and gauge. */
+@Serializable
+data class PocketChatInfo(
+    val ok: Boolean,
+    @SerialName("context_id") val contextId: String,
+    val name: String = "",
+    val pinned: Boolean = false,
+    val archived: Boolean = false,
+    val running: Boolean = false,
+    val tokens: Long? = null,
+    @SerialName("context_window") val contextWindow: Long? = null,
+    val unavailable: Map<String, String> = emptyMap(),
+    @SerialName("agent_profile") val agentProfile: String = "",
+    @SerialName("agent_profiles") val agentProfiles: List<PocketProfile> = emptyList(),
+    @SerialName("model_preset") val modelPreset: PocketPresets? = null,
+)
+
+@Serializable
+data class PocketCompactStats(
+    @SerialName("message_count") val messageCount: Int = 0,
+    @SerialName("token_count") val tokenCount: Long = 0,
+    @SerialName("model_name") val modelName: String = "",
+)
+
+@Serializable
+data class PocketCompacted(val ok: Boolean, val stats: PocketCompactStats? = null, val started: Boolean = false)
 
 @Serializable
 data class PocketChats(val ok: Boolean, val chats: List<PocketChat>)

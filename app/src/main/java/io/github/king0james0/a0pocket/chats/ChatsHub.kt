@@ -7,6 +7,8 @@ import io.github.king0james0.a0pocket.api.PocketApi
 import io.github.king0james0.a0pocket.api.PocketApiException
 import io.github.king0james0.a0pocket.api.models.ChatContext
 import io.github.king0james0.a0pocket.api.models.PocketChat
+import io.github.king0james0.a0pocket.api.models.PocketChatInfo
+import io.github.king0james0.a0pocket.api.models.PocketCompacted
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.live.PocketServer
@@ -82,6 +84,16 @@ object ChatsHub {
         _error.value = e.message                       // B9: a failed create says so; nothing closes silently
         null
     }
+
+    /** (1.1) The open chat's menu and gauge; MenuText.error turns a failure into its sentence. */
+    suspend fun info(contextId: String): Result<PocketChatInfo> = runCatching { api().chatInfo(contextId) }
+
+    /** One change from the menu; the lists are read again so the title, pins and archive follow it. */
+    suspend fun change(contextId: String, field: String, value: kotlinx.serialization.json.JsonElement): Result<PocketChatInfo> =
+        runCatching { api().chatUpdate(contextId, field, value) }.onSuccess { refresh() }
+
+    suspend fun compact(contextId: String, action: String): Result<PocketCompacted> =
+        runCatching { api().chatCompact(contextId, action) }
 
     suspend fun delete(contextId: String): Boolean = try {
         api().chatDelete(contextId)

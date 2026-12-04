@@ -2,6 +2,8 @@ package io.github.king0james0.a0pocket.api
 
 import io.github.king0james0.a0pocket.api.models.PocketChanged
 import io.github.king0james0.a0pocket.api.models.PocketChatId
+import io.github.king0james0.a0pocket.api.models.PocketChatInfo
+import io.github.king0james0.a0pocket.api.models.PocketCompacted
 import io.github.king0james0.a0pocket.api.models.PocketChatOne
 import io.github.king0james0.a0pocket.api.models.PocketChats
 import io.github.king0james0.a0pocket.api.models.PocketDeleted
@@ -103,6 +105,18 @@ class PocketApi(
 
     suspend fun chatStop(contextId: String) =
         post("chat_stop", buildJsonObject { put("context_id", contextId) }, PocketStopped.serializer())
+
+    /** (1.1) The chat menu and gauge. A 0.1.x plugin has no such route: Agent Zero's own 404. */
+    suspend fun chatInfo(contextId: String) = get("chat_info?context_id=${enc(contextId)}", PocketChatInfo.serializer())
+
+    /** (1.1) EXACTLY ONE change: [field] is name, pinned, archived, agent_profile or model_preset (JsonNull = default). */
+    suspend fun chatUpdate(contextId: String, field: String, value: kotlinx.serialization.json.JsonElement) =
+        post("chat_update", buildJsonObject { put("context_id", contextId); put(field, value) }, PocketChatInfo.serializer())
+
+    /** (1.1) [action] is `stats` (the confirm step's numbers) or `compact`. */
+    suspend fun chatCompact(contextId: String, action: String) = post("chat_compact", buildJsonObject {
+        put("context_id", contextId); put("action", action)
+    }, PocketCompacted.serializer())
 
     /**
      * A file of [size] bytes, streamed from [open] with a Content-Length (a chunked body is 411); at most

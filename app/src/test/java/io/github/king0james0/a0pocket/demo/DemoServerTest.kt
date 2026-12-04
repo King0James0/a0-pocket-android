@@ -6,7 +6,9 @@ import io.github.king0james0.a0pocket.api.models.PocketSchedule
 import io.github.king0james0.a0pocket.live.LiveSocket
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -63,6 +65,53 @@ class DemoServerTest {
         assertEquals(2, demo.inboxDelete(all = true).deleted)
         assertEquals("ph-demo00000000000", demo.unpair().deviceId)
         assertTrue(passed.isEmpty())
+    }
+
+    @Test
+    fun theMenuRoutesWorkInDemo() = runBlocking {                    // D1: every menu item on made-up data
+        val id = demo.chatsList().chats[0].id
+        val info = demo.chatInfo(id)
+        assertTrue(info.tokens!! > 0 && info.contextWindow == 128000L)
+        assertEquals("Walk", demo.chatUpdate(id, "name", JsonPrimitive("Walk")).name)
+        assertTrue(demo.chatUpdate(id, "pinned", JsonPrimitive(true)).pinned)
+        assertTrue(demo.chatUpdate(id, "archived", JsonPrimitive(true)).archived)
+        val listed = demo.chatsList().chats.first { it.id == id }
+        assertTrue(listed.pinned && listed.archived)
+        assertEquals("researcher", demo.chatUpdate(id, "agent_profile", JsonPrimitive("researcher")).agentProfile)
+        assertEquals(true, demo.chatUpdate(id, "model_preset", JsonPrimitive("Efficiency")).modelPreset?.chosenHere)
+        assertEquals(false, demo.chatUpdate(id, "model_preset", JsonNull).modelPreset?.chosenHere)
+        assertEquals(2, demo.chatCompact(id, "stats").stats!!.messageCount)
+        assertTrue(demo.chatCompact(id, "compact").started)
+        assertEquals(1, demo.chatHistory(id).messages.size)
+        try { demo.chatCompact(id, "stats"); fail("no refusal") }                    // one message left: A0's sentence
+        catch (e: PocketApiException) { assertEquals("agent_zero_refused", e.code) }
+        try { demo.chatUpdate(id, "agent_profile", JsonPrimitive("nobody")); fail("no refusal") }
+        catch (e: PocketApiException) { assertEquals(404, e.status) }
+        assertTrue(passed.isEmpty())
+    }
+
+    @Test
+    fun anAlertReachesTheSocketAsAnInboxEvent() = runBlocking {      // D1: the bell rings in demo too
+        val events = CopyOnWriteArrayList<JsonObject>()
+        val s = DemoServer.socket(object : LiveSocket.Listener {
+            override fun onConnected() {}
+            override fun onEvent(name: String, data: JsonElement?) { if (name == "a0pocket") events += data!!.jsonObject["data"]!!.jsonObject }
+            override fun onClosed(reason: String) {}
+        })
+        s.connect()
+        s.emit("hello", buildJsonObject { put("key", DemoServer.KEY); put("contract", "1.1") }, null)
+        val first = demo.inboxList().items.maxOf { it.id }
+        demo.chatSend(demo.chatsList().chats[0].id, "hello")
+        val until = System.currentTimeMillis() + 15_000
+        fun newest() = events.filter { it["type"]?.jsonPrimitive?.content == "inbox" }
+            .maxOfOrNull { it["newest_id"]!!.jsonPrimitive.content.toLong() } ?: 0L
+        while (System.currentTimeMillis() < until && newest() <= first) Thread.sleep(50)
+        s.close()
+        assertTrue(events.any { it["type"]?.jsonPrimitive?.content == "inbox" && it["context_id"] == null })
+        assertTrue(newest() > first)
+        val row = demo.inboxList().items.first()
+        assertEquals("alert", row.kind); assertEquals("success", row.level)
+        assertTrue(demo.inboxList().items.none { it.kind == "reply" })                // 0.2.0: replies make no row
     }
 
     @Test

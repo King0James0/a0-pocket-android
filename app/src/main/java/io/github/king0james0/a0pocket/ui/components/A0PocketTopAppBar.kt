@@ -27,7 +27,9 @@ fun A0PocketTopAppBar(
     actions: @Composable RowScope.() -> Unit = {}
 ) {
     TopAppBar(
-        title = { Text(title, color = A0PocketColors.TextPrimary) },
+        // one line: a long chat name ends in "..." and leaves room for the open chat's 5 buttons
+        title = { Text(title, color = A0PocketColors.TextPrimary, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
         navigationIcon = {
             when {
                 onBack != null -> IconButton(onClick = onBack) {

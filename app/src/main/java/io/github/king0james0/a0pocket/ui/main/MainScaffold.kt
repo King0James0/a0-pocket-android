@@ -160,6 +160,8 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                                 ConfigManager.activeChatContext = id
                                 ConfigManager.composingNewChat = false
                             },
+                            // the menu's Delete: the same fall-back as the lists' delete
+                            onDeleted = { ConfigManager.activeChatContext = ChatsHub.chats.value.firstOrNull()?.id ?: "" },
                         )
                     }
                     composable(ROUTE_CHATS) {

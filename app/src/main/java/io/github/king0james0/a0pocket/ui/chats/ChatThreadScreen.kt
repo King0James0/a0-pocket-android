@@ -16,20 +16,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import io.github.king0james0.a0pocket.api.models.PocketChatInfo
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.king0james0.a0pocket.chats.Bubble
 import io.github.king0james0.a0pocket.chats.ChatsHub
+import io.github.king0james0.a0pocket.chats.MenuText
 import io.github.king0james0.a0pocket.chats.Queued
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
@@ -77,7 +80,8 @@ fun dayLabel(d: LocalDate, today: LocalDate): String = when (d) {
 
 /** A chat on the new contract (A5). [contextId] is null for a New chat that has no server chat yet (B22). */
 @Composable
-fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCreated: (String) -> Unit) {
+fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCreated: (String) -> Unit,
+                     onDeleted: () -> Unit = {}) {
     val c = LocalPocket.current
     val scope = rememberCoroutineScope()
     if (contextId == null) {
@@ -103,17 +107,22 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
     val list = rememberLazyListState()
     LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.lastIndex) }
 
+    // U1/U2: the gauge and the menu read chat_info, again after each turn and each change of the history
+    var info by remember(contextId) { mutableStateOf<PocketChatInfo?>(null) }
+    var infoError by remember(contextId) { mutableStateOf<String?>(null) }
+    LaunchedEffect(contextId, view.running, view.messages.size) {
+        ChatsHub.info(contextId).onSuccess { info = it; infoError = null }.onFailure { infoError = MenuText.error(it) }
+    }
+
     A0PocketScaffold(title = title, onMenu = onMenu, actions = {
-        if (view.running || view.paused) {
-            IconButton(onClick = { scope.launch { ChatsHub.store.pause(contextId, !view.paused) } }) {
-                Icon(if (view.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
-                    contentDescription = if (view.paused) "Go on" else "Pause", tint = c.accent)
-            }
-            IconButton(onClick = { scope.launch { ChatsHub.store.stop(contextId) } }) {
-                Icon(Icons.Outlined.Stop, contentDescription = "Stop", tint = c.danger)
-            }
+        if (view.running || view.paused) {                         // O1: round, softly tinted; Stop in red
+            RoundAction(if (view.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+                if (view.paused) "Go on" else "Pause", c.accent) { scope.launch { ChatsHub.store.pause(contextId, !view.paused) } }
+            RoundAction(Icons.Outlined.Stop, "Stop", c.danger) { scope.launch { ChatsHub.store.stop(contextId) } }
         }
+        GaugeRing(info)
         BellAction()                                                // B5: the bell in the open chat, top right
+        ChatMenuButton(contextId, info, infoError, onChanged = { info = it }, onDeleted = onDeleted)
     }) { pad ->
         // the frame's side space is left out here: the list and the composer keep only their own 4 dp
         Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding())) {

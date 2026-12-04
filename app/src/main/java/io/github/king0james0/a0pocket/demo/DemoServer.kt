@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -43,7 +44,11 @@ object DemoServer {
     private const val DEVICE = "ph-demo00000000000"
 
     private class Chat(val id: String, var name: String, val created: String) {
-        val guid = UUID.randomUUID().toString()
+        var guid = UUID.randomUUID().toString()
+        var pinned = false
+        var archived = false
+        var profile = "agent0"
+        var preset: String? = null
         val messages = mutableListOf<JsonObject>()
         var version = 0
         var running = false
@@ -78,7 +83,8 @@ object DemoServer {
         tasks += task("demo-task-plants", "Plant check", "idle", "0", "18", "1,4", "The basil needs water.")
         tasks += task("demo-task-off", "Weekly report", "disabled", "0", "9", "1", "")
         row("task_result", null, "demo-task-news", "Morning summary", "Three short lines about the day.", true)
-        row("reply", chats[1].id, null, "Tomato watering", "Every morning in hot weather.", false)
+        row("alert", null, null, "Disk almost full", "The server's disk is 91% full.", false, "warning")
+        alerted = false
     }
 
     private fun chat(name: String): Chat = Chat("demo" + UUID.randomUUID().toString().take(8), name, now()).also { chats.add(0, it) }
@@ -104,12 +110,27 @@ object DemoServer {
             put("prompt", "Demo prompt for “$name”."); put("system_prompt", ""); put("last_result", result)
         }
 
-    private fun row(kind: String, contextId: String?, taskUuid: String?, title: String, preview: String, read: Boolean) {
+    private fun row(kind: String, contextId: String?, taskUuid: String?, title: String, preview: String, read: Boolean,
+                    level: String? = null) {
         inbox.add(0, buildJsonObject {
             put("id", nextRow++); put("kind", kind); put("context_id", contextId); put("task_uuid", taskUuid)
             put("title", title); put("preview", preview.take(300)); put("created_at", seconds()); put("read", read)
+            put("level", level)
+        })
+        pushInbox()
+    }
+
+    /** (1.1) The socket's `inbox` event: the unread count and the newest row's id. No context_id, never filtered. */
+    private fun pushInbox() {
+        listener?.onEvent("a0pocket", buildJsonObject {
+            put("data", buildJsonObject {
+                put("type", "inbox"); put("unread", unread())
+                put("newest_id", inbox.maxOfOrNull { it["id"]!!.jsonPrimitive.int } ?: 0)
+            })
         })
     }
+
+    private var alerted = false
 
     // ------------------------------------------------------------------ the routes
 
@@ -138,7 +159,60 @@ object DemoServer {
     private fun chatJson(c: Chat) = buildJsonObject {
         put("id", c.id); put("name", c.name); put("created_at", c.created); put("last_message", c.last)
         put("running", c.running); put("paused", c.paused); put("log_guid", c.guid); put("log_version", c.version)
-        put("made_by_phone", true)
+        put("made_by_phone", true); put("pinned", c.pinned); put("archived", c.archived)
+    }
+
+    // (1.1) the chat menu: made-up profiles and presets; the token count grows with the chat's text
+    private val PROFILES = listOf("agent0" to "Agent 0", "developer" to "Developer", "researcher" to "Researcher")
+    private val PRESETS = listOf("Default", "Efficiency", "Max power")
+
+    private fun infoJson(c: Chat) = buildJsonObject {
+        put("ok", true); put("context_id", c.id); put("name", c.name); put("pinned", c.pinned); put("archived", c.archived)
+        put("running", c.running)
+        put("tokens", 2400 + c.messages.sumOf { it["content"]!!.jsonPrimitive.content.length } / 4)
+        put("context_window", 128000); putJsonObject("unavailable") {}
+        put("agent_profile", c.profile)
+        putJsonArray("agent_profiles") { PROFILES.forEach { (n, l) -> add(buildJsonObject { put("name", n); put("label", l) }) } }
+        putJsonObject("model_preset") {
+            put("effective", c.preset ?: PRESETS[0]); put("chosen_here", c.preset != null); put("allowed", true)
+            putJsonArray("names") { PRESETS.forEach { add(JsonPrimitive(it)) } }
+        }
+    }
+
+    private fun update(c: Chat, b: JsonObject): Pair<Int, JsonObject> {
+        val given = listOf("name", "pinned", "archived", "agent_profile", "model_preset").filter { it in b }
+        if (given.size != 1) return refuse(400, "bad_request", "Send exactly one of: name, pinned, archived, agent_profile, model_preset.")
+        val v = b[given[0]]!!
+        when (given[0]) {
+            "name" -> c.name = v.jsonPrimitive.content.trim().ifBlank { return refuse(400, "bad_request", "name must be text of 1 to 200 characters.") }
+            "pinned" -> c.pinned = v.jsonPrimitive.content == "true"
+            "archived" -> c.archived = v.jsonPrimitive.content == "true"
+            "agent_profile" -> c.profile = v.jsonPrimitive.content.takeIf { p -> PROFILES.any { it.first == p } }
+                ?: return refuse(404, "agent_zero_refused", "Agent profile '${v.jsonPrimitive.content}' not found")
+            else -> c.preset = (v as? JsonPrimitive)?.contentOrNull
+        }
+        return 200 to infoJson(c)
+    }
+
+    /** Compact: the messages become one summary, and the chat's log starts again (as Agent Zero's does). */
+    private fun compact(c: Chat, action: String?): Pair<Int, JsonObject> = when {
+        action != "stats" && action != "compact" -> refuse(400, "bad_request", "action must be stats or compact.")
+        c.running -> refuse(409, "agent_zero_refused", "Cannot compact while agent is running")
+        c.messages.size < 2 -> refuse(400, "agent_zero_refused", "Not enough messages to compact")
+        action == "stats" -> ok {
+            putJsonObject("stats") {
+                put("message_count", c.messages.size)
+                put("token_count", infoJson(c)["tokens"]!!.jsonPrimitive.int); put("model_name", c.preset ?: PRESETS[0])
+            }
+            put("started", false)
+        }
+        else -> {
+            val n = c.messages.size
+            c.messages.clear(); c.guid = UUID.randomUUID().toString(); c.version = 0
+            add(c, "assistant", "Summary of the earlier $n messages: the demo chat so far, in short.")
+            event(c, buildJsonObject { put("type", "reset"); put("context_id", c.id); put("log_guid", c.guid) })
+            ok { put("stats", JsonNull); put("started", true) }
+        }
     }
 
     private fun summary(t: JsonObject) = JsonObject(t - setOf("prompt", "system_prompt", "last_result"))
@@ -191,6 +265,9 @@ object DemoServer {
                 val was = c.running; c.running = false; state(c)
                 ok { put("context_id", c.id); put("stopped", was) }
             } ?: noChat
+            "chat_info" -> chatOf(q("context_id"))?.let { 200 to infoJson(it) } ?: noChat
+            "chat_update" -> chatOf(s("context_id"))?.let { update(it, b) } ?: noChat
+            "chat_compact" -> chatOf(s("context_id"))?.let { compact(it, s("action")) } ?: noChat
             "attachment_upload" -> chatOf(q("context_id"))?.let { c ->
                 ok {
                     put("context_id", c.id); put("name", "demo_" + (q("filename") ?: "file")); put("size", 0)
@@ -293,7 +370,11 @@ object DemoServer {
                 event(c, JsonObject(m + ("type" to JsonPrimitive("message")) + ("context_id" to JsonPrimitive(c.id))))
                 c.running = false; state(c)
                 if (c.name.isBlank()) c.name = prompt.take(40)
-                row("reply", c.id, null, c.name, text, subscribed == c.id)
+            }
+            // 0.2.0: a reply makes no row. The demo's one alert comes a little after the first reply, to ring the bell.
+            if (synchronized(lock) { !alerted.also { alerted = true } }) {
+                delay(4_000)
+                synchronized(lock) { row("alert", null, null, "Backup finished", "The nightly backup is done.", false, "success") }
             }
         }
     }
@@ -337,7 +418,10 @@ object DemoServer {
         override fun emit(name: String, data: JsonElement, ack: ((JsonElement?) -> Unit)?) {
             val answer = synchronized(lock) {
                 when (name) {
-                    "hello" -> buildJsonObject { put("ok", true); put("device_id", DEVICE); put("contract", PocketApi.CONTRACT) }
+                    "hello" -> {
+                        scope.launch { delay(1_000); synchronized(lock) { pushInbox() } }   // as the plugin: ~1 s after hello
+                        buildJsonObject { put("ok", true); put("device_id", DEVICE); put("contract", PocketApi.CONTRACT) }
+                    }
                     "subscribe" -> {
                         val id = data.jsonObject["context_id"]?.jsonPrimitive?.contentOrNull
                         if (chats.none { it.id == id }) buildJsonObject {
