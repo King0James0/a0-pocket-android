@@ -132,7 +132,9 @@ fun CameraRecorder(onDone: (File) -> Unit, onClose: () -> Unit) {
             }
         }
         AndroidView(modifier = Modifier.fillMaxSize(), factory = {
-            PreviewView(it).apply { this.controller = controller }
+            // FIT, not the default FILL: the controller cuts the video to the preview's shape (MEASURED on James's
+            // phone: 954x1920 of 1080x1920), so the preview shows the whole frame and the video keeps all of it
+            PreviewView(it).apply { scaleType = PreviewView.ScaleType.FIT_CENTER; this.controller = controller }
         })
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .padding(start = bars.calculateStartPadding(dir), end = bars.calculateEndPadding(dir), bottom = 24.dp),
