@@ -85,6 +85,19 @@ object DemoServer {
         row("task_result", null, "demo-task-news", "Morning summary", "Three short lines about the day.", true)
         row("alert", null, null, "Disk almost full", "The server's disk is 91% full.", false, "warning")
         alerted = false
+        later(chats.first { it.name == "Plan a weekend walk" })
+    }
+
+    /** N8: 15 s after the demo starts, one chat works on its own for a while (as if asked on the web page), then has a new reply. */
+    private fun later(c: Chat) {
+        scope.launch {
+            delay(15_000)
+            synchronized(lock) {
+                if (c !in chats || c.running) return@launch
+                add(c, "user", "And if it rains on Saturday?")
+                reply(c, "And if it rains on Saturday?", think = 12_000)
+            }
+        }
     }
 
     private fun chat(name: String): Chat = Chat("demo" + UUID.randomUUID().toString().take(8), name, now()).also { chats.add(0, it) }
@@ -346,9 +359,10 @@ object DemoServer {
 
     // ------------------------------------------------------------------ the pretend agent
 
-    private fun reply(c: Chat, prompt: String) {
+    private fun reply(c: Chat, prompt: String, think: Long = 0) {
         c.running = true; state(c)
         scope.launch {
+            delay(think)
             val words = DemoReplies.answer(prompt).split(" ")
             val id = UUID.randomUUID().toString()
             val no = synchronized(lock) { c.messages.size }

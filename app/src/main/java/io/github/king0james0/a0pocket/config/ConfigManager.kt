@@ -62,6 +62,32 @@ object ConfigManager {
         _autoStartOnBoot.value = prefs.getBoolean(K_AUTO_START_ON_BOOT, false)
         _themeMode.value = ThemeMode.of(prefs.getString(K_THEME_MODE, null))
         _newItemSound.value = prefs.getBoolean(K_NEW_ITEM_SOUND, true)
+        _seen.value = prefs.all.mapNotNull { (k, v) -> if (k.startsWith(SEEN) && v is Int) k.removePrefix(SEEN) to v else null }.toMap()
+    }
+
+    /**
+     * N4: the log version of each chat the user has seen ("seen_<id>"). An idle chat whose version differs shows
+     * "New reply". [syncSeen] starts a chat the phone never listed as "read" (no flood of marks after an update,
+     * a new pairing or a new demo world) and drops the chats that are gone.
+     */
+    private const val SEEN = "seen_"
+    private val _seen = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val seenFlow: StateFlow<Map<String, Int>> = _seen
+
+    fun markSeen(contextId: String, version: Int) {
+        if (contextId.isBlank() || _seen.value[contextId] == version) return
+        prefs.edit().putInt(SEEN + contextId, version).apply()
+        _seen.value = _seen.value + (contextId to version)
+    }
+
+    /** N4: one chat list ([versions]: id -> log version) read from the server. */
+    fun syncSeen(versions: Map<String, Int>) {
+        val old = _seen.value
+        val added = versions.filterKeys { it !in old }
+        val gone = old.keys - versions.keys
+        if (added.isEmpty() && gone.isEmpty()) return
+        prefs.edit().apply { added.forEach { (id, v) -> putInt(SEEN + id, v) }; gone.forEach { remove(SEEN + it) } }.apply()
+        _seen.value = old - gone + added
     }
 
     /** Light, dark, or as the phone (A9). An unknown stored value reads as SYSTEM, so it cannot lock anyone out. */

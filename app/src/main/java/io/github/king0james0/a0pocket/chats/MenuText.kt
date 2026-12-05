@@ -57,6 +57,21 @@ object MenuText {
     fun listed(rows: List<ChatContext>): List<ChatContext> =
         rows.filterNot { it.archived }.sortedWith(compareByDescending<ChatContext> { it.pinned }.thenByDescending { it.lastMessageAtMs })
 
+    /** N4: the mark next to a chat in the lists. */
+    enum class Mark(val words: String?) { NONE(null), WORKING("Working"), PAUSED("Paused"), NEW("New reply") }
+
+    /**
+     * N4: working and paused come from Agent Zero; "New reply" is an idle chat whose log version is not the one
+     * the user saw ([seen] null = not listed on this phone yet: no mark). The chat open on the screen ([open])
+     * never shows "New reply". A changed version counts, not only a bigger one: a reset makes it smaller.
+     */
+    fun mark(running: Boolean, paused: Boolean, version: Int, seen: Int?, open: Boolean): Mark = when {
+        running && paused -> Mark.PAUSED
+        running -> Mark.WORKING
+        open || seen == null -> Mark.NONE
+        else -> if (version != seen) Mark.NEW else Mark.NONE
+    }
+
     /** U3: the Archived list, newest first. */
     fun archived(rows: List<ChatContext>): List<ChatContext> = rows.filter { it.archived }.sortedByDescending { it.lastMessageAtMs }
 

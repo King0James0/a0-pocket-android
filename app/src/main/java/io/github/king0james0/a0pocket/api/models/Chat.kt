@@ -10,6 +10,8 @@ data class ChatContext(
     @SerialName("last_message_at_ms") val lastMessageAtMs: Long,
     val pinned: Boolean = false,
     val archived: Boolean = false,
+    @kotlinx.serialization.Transient val mark: io.github.king0james0.a0pocket.chats.MenuText.Mark =
+        io.github.king0james0.a0pocket.chats.MenuText.Mark.NONE,          // N4: worked out on the phone, never sent
 )
 
 @Serializable

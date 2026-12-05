@@ -1,6 +1,15 @@
 package io.github.king0james0.a0pocket.ui.chat
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import io.github.king0james0.a0pocket.ui.theme.LocalPocketMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -180,6 +189,28 @@ private fun ArchivedRow(count: Int, onClick: () -> Unit, start: androidx.compose
     }
 }
 
+/**
+ * N4 (James's P3): working = a pulsing dot in the accent colour, paused = a grey dot, new reply = a green dot,
+ * nothing new = no dot. With the phone's "remove animations" on, the working dot stays still.
+ */
+@Composable
+private fun StatusMark(mark: MenuText.Mark) {
+    val words = mark.words ?: return
+    val color = when (mark) {
+        MenuText.Mark.WORKING -> A0PocketColors.Primary
+        MenuText.Mark.PAUSED -> A0PocketColors.TextDisabled
+        else -> A0PocketColors.Success
+    }
+    val alpha = if (mark == MenuText.Mark.WORKING && !LocalPocketMotion.current.reduced) {
+        rememberInfiniteTransition(label = "mark")
+            .animateFloat(1f, 0.25f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "pulse").value
+    } else 1f
+    Box(
+        Modifier.padding(start = 8.dp).size(10.dp).graphicsLayer { this.alpha = alpha }.clip(CircleShape).background(color)
+            .semantics { contentDescription = words }
+    )
+}
+
 @Composable
 private fun PinMark(pinned: Boolean) {
     if (pinned) Icon(Icons.Outlined.PushPin, contentDescription = "Pinned", tint = A0PocketColors.TextSecondary,
@@ -334,7 +365,9 @@ private fun RecentChatRow(
                 fontSize = 14.sp,
                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
+                modifier = Modifier.weight(1f, fill = false),
             )
+            StatusMark(context.mark)
     }
 }
 
@@ -460,6 +493,7 @@ private fun ContextRow(
                 modifier = Modifier.padding(horizontal = 8.dp)
             )
         }
+        StatusMark(context.mark)
         IconButton(onClick = onDelete) {
             Icon(
                 imageVector = Icons.Outlined.Delete,

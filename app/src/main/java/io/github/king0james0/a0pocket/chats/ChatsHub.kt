@@ -54,14 +54,18 @@ object ChatsHub {
 
     suspend fun refresh() {
         runCatching { api().chatsList().chats }
-            .onSuccess { _chats.value = it; _error.value = null }
+            .onSuccess {
+                ConfigManager.syncSeen(it.associate { c -> c.id to c.logVersion })     // N4: a chat new to the phone starts read
+                _chats.value = it; _error.value = null
+            }
             .onFailure { _error.value = it.message }
     }
 
-    /** The old drawer's rows (ui/chat/ChatDrawer.kt) from the new list. */
-    fun drawerRows(chats: List<PocketChat>): List<ChatContext> = chats.map {
+    /** The old drawer's rows (ui/chat/ChatDrawer.kt) from the new list; [openId] is the chat on the screen, if any. */
+    fun drawerRows(chats: List<PocketChat>, seen: Map<String, Int> = emptyMap(), openId: String = ""): List<ChatContext> = chats.map {
         ChatContext(id = it.id, displayName = it.name.ifBlank { "New chat" }, lastMessageAtMs = millis(it.lastMessage),
-            pinned = it.pinned, archived = it.archived)
+            pinned = it.pinned, archived = it.archived,
+            mark = MenuText.mark(it.running, it.paused, it.logVersion, seen[it.id], open = it.id == openId))
     }
 
     /**

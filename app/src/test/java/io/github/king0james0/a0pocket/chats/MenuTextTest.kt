@@ -26,6 +26,20 @@ class MenuTextTest {
     }
 
     @Test
+    fun theMarkSaysWorkingPausedOrNewReply() {
+        val m = MenuText::mark
+        assertEquals(MenuText.Mark.WORKING, m(true, false, 9, 3, false))
+        assertEquals(MenuText.Mark.WORKING, m(true, false, 9, 3, true))     // the open chat still shows it works
+        assertEquals(MenuText.Mark.PAUSED, m(true, true, 9, 3, false))
+        assertEquals(MenuText.Mark.NEW, m(false, false, 9, 3, false))       // a reply came after the user looked
+        assertEquals(MenuText.Mark.NONE, m(false, false, 9, 9, false))      // CONTROL: seen, no mark
+        assertEquals(MenuText.Mark.NEW, m(false, false, 2, 9, false))       // a reset made the version smaller
+        assertEquals(MenuText.Mark.NONE, m(false, false, 9, 3, true))       // the chat on screen is read
+        assertEquals(MenuText.Mark.NONE, m(false, false, 4, null, false))   // not listed here yet: it starts read
+        assertEquals(MenuText.Mark.WORKING, m(true, false, 4, null, false)) // ...but its work still shows
+    }
+
+    @Test
     fun aBlockedItemSaysWhyAndDeleteNeverIs() {
         val off = info(unavailable = mapOf("compact" to "Agent Zero's built-in plugin _chat_compaction is turned off"))
         assertEquals("Agent Zero's built-in plugin _chat_compaction is turned off", MenuText.blocked(Item.COMPACT, off, null))

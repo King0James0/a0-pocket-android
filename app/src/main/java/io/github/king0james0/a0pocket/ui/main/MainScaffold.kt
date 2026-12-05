@@ -89,16 +89,34 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
     // level.
     // A5: the chat list and every chat's state come from the new contract (chats/ChatsHub).
     val chats by ChatsHub.chats.collectAsStateWithLifecycle()
-    val contexts = remember(chats) { ChatsHub.drawerRows(chats) }
+    val seen by ConfigManager.seenFlow.collectAsStateWithLifecycle()
     val activeContextId by ConfigManager.activeChatContextFlow.collectAsStateWithLifecycle()
+    val openId = if (currentRoute == ROUTE_CHAT) activeContextId else ""          // N4: the chat on the screen
+    val contexts = remember(chats, seen, openId) { ChatsHub.drawerRows(chats, seen, openId) }
     val openView = remember(activeContextId) { ChatsHub.store.view(activeContextId.ifBlank { "-" }) }
-    val streaming = openView.collectAsStateWithLifecycle().value.running
+    val view by openView.collectAsStateWithLifecycle()
+    val streaming = view.running
+
+    // N4: what the open chat shows is read
+    LaunchedEffect(openId, view.logVersion) {
+        val v = view.logVersion
+        if (openId.isNotBlank() && v != null) ConfigManager.markSeen(openId, v)
+    }
 
     // Refresh contexts whenever the drawer opens so A0's auto-rename of new
     // chats (which runs in an async background task during the first turn)
-    // is visible next time the user looks at the list.
+    // is visible next time the user looks at the list. N4: while the drawer
+    // or a chat list is on the screen, read it again every 10 s for the marks.
+    val listOnScreen = drawerOpen || currentRoute == ROUTE_CHATS || currentRoute == ROUTE_ARCHIVED
     LaunchedEffect(drawerOpen) {
         if (drawerOpen) ChatsHub.refresh()
+    }
+    LaunchedEffect(listOnScreen) {
+        while (listOnScreen) {
+            kotlinx.coroutines.delay(10_000)
+            io.github.king0james0.a0pocket.util.LogCollector.d("Marks", "chat list read again (a list is on the screen)")
+            ChatsHub.refresh()
+        }
     }
 
     // Also refresh right after a reply lands, since A0 finishes the rename
