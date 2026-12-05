@@ -19,14 +19,25 @@ import androidx.compose.ui.unit.IntOffset
 import io.github.king0james0.a0pocket.chats.MenuText
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -84,13 +95,14 @@ fun ChatDrawerContent(
     onRefresh: () -> Unit,
     onDeleteChat: (String) -> Unit = {},
     onOpenArchived: () -> Unit = {},
+    onArchiveChat: (String, Boolean) -> Unit = { _, _ -> },   // N3: (chat id, archived)
 ) {
     LaunchedEffect(Unit) { onRefresh() }
 
     val statusBarPadding = WindowInsets.statusBars.asPaddingValues()
     val recent = MenuText.listed(contexts).take(10)                 // U3: pinned first, archived left out
     val archivedCount = contexts.count { it.archived }
-    var revealed by remember { mutableStateOf<String?>(null) }      // U5: the one row whose trash shows
+    var shown by remember { mutableStateOf("" to Side.NONE) }       // U5 + N3: the one row whose button shows
 
     Column(
         modifier = Modifier
@@ -134,16 +146,18 @@ fun ChatDrawerContent(
             modifier = Modifier.padding(start = 20.dp, top = 4.dp, bottom = 6.dp)
         )
 
-        LazyColumn(modifier = Modifier.fillMaxWidth()) {
+        // N1: the end of the list clears the navigation bar (3-button bar or gesture line)
+        LazyColumn(modifier = Modifier.fillMaxWidth(), contentPadding = WindowInsets.navigationBars.asPaddingValues()) {
             items(recent, key = { it.id }) { ctx ->
                 RecentChatRow(
                     context = ctx,
                     isActive = ctx.id == activeContextId,
-                    revealed = revealed == ctx.id,
-                    anyRevealed = revealed != null,
-                    onReveal = { open -> revealed = if (open) ctx.id else null },
+                    side = if (shown.first == ctx.id) shown.second else Side.NONE,
+                    anySide = shown.second != Side.NONE,
+                    onSide = { shown = ctx.id to it },
                     onSelect = { onSelectChat(ctx.id) },
-                    onDelete = { revealed = null; onDeleteChat(ctx.id) },
+                    onArchive = { onArchiveChat(ctx.id, true) },
+                    onDelete = { onDeleteChat(ctx.id) },
                 )
             }
             if (archivedCount > 0) item(key = "archived") {
@@ -203,33 +217,55 @@ private fun DrawerNavItem(
     }
 }
 
+/** Which button of a [SwipeRow] shows: none, the trash (row moved left) or Archive (row moved right). */
+private enum class Side { NONE, TRASH, ARCHIVE }
+
 /**
- * U5: a Recent row. Swiped left it slides over a red trash button; a tap on the button deletes. Swiping back,
- * or a tap on any row while a trash shows, closes it and deletes nothing.
+ * U5 + N3: a chat row that slides. Swiped left (only where [onDelete] is set: the drawer) it shows a red trash
+ * button; swiped right it shows Archive (Unarchive for an archived chat). A tap on the button acts. Swiping back,
+ * or a tap on any row while a button shows, closes it and changes nothing. The row takes a drag only in a
+ * direction it has a button for, so the Chats tab's own swipe left (close the list) still works.
  */
 @Composable
-private fun RecentChatRow(
+private fun SwipeRow(
     context: ChatContext,
-    isActive: Boolean,
-    revealed: Boolean,
-    anyRevealed: Boolean,
-    onReveal: (Boolean) -> Unit,
+    background: Color,
+    side: Side,
+    anySide: Boolean,
+    onSide: (Side) -> Unit,
     onSelect: () -> Unit,
-    onDelete: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: (() -> Unit)?,
+    padding: PaddingValues,
+    content: @Composable RowScope.() -> Unit,
 ) {
-    val trash = 72.dp
-    val trashPx = with(LocalDensity.current) { trash.toPx() }
+    val button = 88.dp
+    val px = with(LocalDensity.current) { button.toPx() }
+    val min = if (onDelete != null) -px else 0f
     val x = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(revealed) { x.animateTo(if (revealed) -trashPx else 0f) }
-    // opaque, so the red button shows only where the row has moved away
-    val bg = if (isActive) A0PocketColors.SurfaceVariant else A0PocketColors.Surface
+    fun at(s: Side) = when (s) { Side.TRASH -> -px; Side.ARCHIVE -> px; Side.NONE -> 0f }
+    LaunchedEffect(side) { x.animateTo(at(side)) }
     Box(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-        // only while the row is moved: a hidden button would still reach a screen reader (it uses the menu's Delete)
-        if (revealed || x.value < 0f) {
+        // only while the row is moved: a hidden button would still reach a screen reader (it uses the menu)
+        if (x.value > 0f || side == Side.ARCHIVE) {
+            Row(
+                Modifier.align(Alignment.CenterStart).width(button).fillMaxHeight().background(A0PocketColors.Primary)
+                    .clickable { onSide(Side.NONE); onArchive() },
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val label = if (context.archived) "Unarchive" else "Archive"
+                Icon(if (context.archived) Icons.Outlined.Unarchive else Icons.Outlined.Archive, contentDescription = null,
+                    tint = A0PocketColors.Background, modifier = Modifier.size(18.dp))
+                Text(label, color = A0PocketColors.Background, fontSize = 11.sp, maxLines = 1,
+                    modifier = Modifier.padding(start = 4.dp).semantics { contentDescription = "$label chat" })
+            }
+        }
+        if (onDelete != null && (x.value < 0f || side == Side.TRASH)) {
             Box(
-                Modifier.align(Alignment.CenterEnd).width(trash).fillMaxHeight().background(A0PocketColors.Error)
-                    .clickable(onClick = onDelete),
+                Modifier.align(Alignment.CenterEnd).width(button).fillMaxHeight().background(A0PocketColors.Error)
+                    .clickable { onSide(Side.NONE); onDelete() },
                 contentAlignment = Alignment.Center,
             ) { Icon(Icons.Outlined.Delete, contentDescription = "Delete chat", tint = Color.White) }
         }
@@ -237,25 +273,60 @@ private fun RecentChatRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(x.value.roundToInt(), 0) }
-                .background(bg)
-                .pointerInput(context.id, revealed) {
-                    detectHorizontalDragGestures(
-                        onDragEnd = {
-                            val open = x.value < -trashPx / 2
-                            if (open == revealed) scope.launch { x.animateTo(if (open) -trashPx else 0f) }
-                            onReveal(open)
-                        },
-                        onDragCancel = { scope.launch { x.animateTo(if (revealed) -trashPx else 0f) } },
-                        onHorizontalDrag = { change, dx ->
-                            change.consume()                 // the drawer's own swipe-to-close stays out of it
-                            scope.launch { x.snapTo((x.value + dx).coerceIn(-trashPx, 0f)) }
-                        },
-                    )
+                .background(background)                  // opaque, so a button shows only where the row moved away
+                .pointerInput(context.id, side, onDelete != null) {
+                    awaitEachGesture {
+                        // a swipe that starts on an open button can only close it, never open the other side
+                        val lo = if (side == Side.ARCHIVE) 0f else min
+                        val hi = if (side == Side.TRASH) 0f else px
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                            if (x.value != 0f || over > 0f || min < 0f) {
+                                change.consume()         // a direction with no button is left to the list
+                                scope.launch { x.snapTo((x.value + over).coerceIn(lo, hi)) }
+                            }
+                        } ?: return@awaitEachGesture
+                        val ended = horizontalDrag(drag.id) { change ->
+                            val dx = change.positionChange().x
+                            change.consume()
+                            scope.launch { x.snapTo((x.value + dx).coerceIn(lo, hi)) }
+                        }
+                        val next = when {
+                            !ended -> side
+                            x.value > px / 2 -> Side.ARCHIVE
+                            x.value < -px / 2 -> Side.TRASH
+                            else -> Side.NONE
+                        }
+                        if (next == side) scope.launch { x.animateTo(at(next)) }
+                        onSide(next)
+                    }
                 }
-                .clickable { if (anyRevealed) onReveal(false) else onSelect() }
-                .padding(horizontal = 20.dp, vertical = 11.dp),
+                .clickable { if (anySide) onSide(Side.NONE) else onSelect() }
+                .padding(padding),
             verticalAlignment = Alignment.CenterVertically,
-        ) {
+            content = content,
+        )
+    }
+}
+
+/** U5 + N3: a Recent row of the drawer: swipe left for the trash, swipe right for Archive. */
+@Composable
+private fun RecentChatRow(
+    context: ChatContext,
+    isActive: Boolean,
+    side: Side,
+    anySide: Boolean,
+    onSide: (Side) -> Unit,
+    onSelect: () -> Unit,
+    onArchive: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    SwipeRow(
+        context = context,
+        background = if (isActive) A0PocketColors.SurfaceVariant else A0PocketColors.Surface,
+        side = side, anySide = anySide, onSide = onSide, onSelect = onSelect, onArchive = onArchive, onDelete = onDelete,
+        padding = PaddingValues(horizontal = 20.dp, vertical = 11.dp),
+    ) {
             PinMark(context.pinned)
             Text(
                 text = context.displayName.ifBlank { context.id },
@@ -264,7 +335,6 @@ private fun RecentChatRow(
                 fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
             )
-        }
     }
 }
 
@@ -286,11 +356,13 @@ fun ChatHistoryScreen(
     archivedView: Boolean = false,          // U3: the Archived list (from "Archived (n)"), with a back arrow
     onOpenArchived: () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onArchive: (String, Boolean) -> Unit = { _, _ -> },     // N3: (chat id, archived)
 ) {
     LaunchedEffect(Unit) { onRefresh() }
 
     val sorted = if (archivedView) MenuText.archived(contexts) else MenuText.listed(contexts)
     val archivedCount = contexts.count { it.archived }
+    var shown by remember { mutableStateOf("" to Side.NONE) }          // N3: the one row whose button shows
 
     A0PocketScaffold(
         title = if (archivedView) "Archived" else "Chats",
@@ -327,7 +399,11 @@ fun ChatHistoryScreen(
                 ContextRow(
                     context = ctx,
                     isActive = ctx.id == activeContextId,
+                    side = if (shown.first == ctx.id) shown.second else Side.NONE,
+                    anySide = shown.second != Side.NONE,
+                    onSide = { shown = ctx.id to it },
                     onSelect = { onSelect(ctx.id) },
+                    onArchive = { onArchive(ctx.id, !ctx.archived) },
                     onDelete = { onDelete(ctx.id) }
                 )
             }
@@ -342,22 +418,23 @@ fun ChatHistoryScreen(
     }
 }
 
+/** A row of the Chats tab: its trash icon stays (D6 of plan 0.2.0); swipe right for Archive (N3). */
 @Composable
 private fun ContextRow(
     context: ChatContext,
     isActive: Boolean,
+    side: Side,
+    anySide: Boolean,
+    onSide: (Side) -> Unit,
     onSelect: () -> Unit,
+    onArchive: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val bg = if (isActive) A0PocketColors.SurfaceVariant else A0PocketColors.Surface
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(bg)
-            .clickable(onClick = onSelect)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Start
+    SwipeRow(
+        context = context,
+        background = if (isActive) A0PocketColors.SurfaceVariant else A0PocketColors.Surface,
+        side = side, anySide = anySide, onSide = onSide, onSelect = onSelect, onArchive = onArchive, onDelete = null,
+        padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     ) {
         PinMark(context.pinned)
         Column(modifier = Modifier.weight(1f)) {

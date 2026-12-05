@@ -134,6 +134,14 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
         }
     }
 
+    // N3: swipe right on a row: Archive / Unarchive, as the chat menu does; a failure says its sentence
+    val archiveChat: (String, Boolean) -> Unit = { id, on ->
+        scope.launch {
+            ChatsHub.change(id, "archived", kotlinx.serialization.json.JsonPrimitive(on))
+                .onFailure { android.widget.Toast.makeText(context, io.github.king0james0.a0pocket.chats.MenuText.error(it), android.widget.Toast.LENGTH_LONG).show() }
+        }
+    }
+
     // System back gesture closes the drawer.
     BackHandler(enabled = drawerOpen) { drawerOpen = false }
 
@@ -178,6 +186,7 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                             onClose = { navigate(ROUTE_CHAT) },
                             onRefresh = { scope.launch { ChatsHub.refresh() } },
                             onOpenArchived = { navigate(ROUTE_ARCHIVED) },
+                            onArchive = archiveChat,
                         )
                     }
                     composable(ROUTE_ARCHIVED) {                    // U3: the archived chats
@@ -192,6 +201,7 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                             onRefresh = { scope.launch { ChatsHub.refresh() } },
                             archivedView = true,
                             onBack = { navigate(ROUTE_CHATS) },
+                            onArchive = archiveChat,
                         )
                     }
                     composable("tasks") {
@@ -250,6 +260,7 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                 onRefresh = { scope.launch { ChatsHub.refresh() } },
                 onDeleteChat = deleteChat,
                 onOpenArchived = { navigate(ROUTE_ARCHIVED) },
+                onArchiveChat = archiveChat,
             )
         }
     }
