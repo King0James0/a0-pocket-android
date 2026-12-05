@@ -1,6 +1,6 @@
 package io.github.king0james0.a0pocket.ui.chats
 
-import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -112,7 +112,9 @@ private fun Picture(contextId: String, name: String) {
     var bitmap by remember(name) { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(name) {
         bitmap = runCatching { ChatsHub.fetch(context, contextId, name) }.getOrNull()
-            ?.let { f -> BitmapFactory.decodeFile(f.path) }
+            ?.let { f ->                // ImageDecoder turns a photo by its EXIF orientation; BitmapFactory showed it sideways
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+            }
     }
     var open by remember { mutableStateOf(false) }
     val b = bitmap
