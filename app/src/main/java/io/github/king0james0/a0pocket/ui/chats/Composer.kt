@@ -5,7 +5,14 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -74,6 +81,9 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         files += uris.map { picked(context, it) }                   // James 2026-12-04: more than one file at a time
     }
+    val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
+        files += uris.map { picked(context, it) }                   // N5: "Photos", the phone's photo picker
+    }
     fun stopVoice() {
         recording = false
         recorder.stop()?.let { (file, _) -> files += Picked(Uri.fromFile(file), file.name, "audio/mp4") }
@@ -89,6 +99,14 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     if (filming) CameraRecorder(
         onDone = { f -> filming = false; files += Picked(Uri.fromFile(f), f.name, "video/mp4") },
         onClose = { filming = false },
+    )
+    // N5 (James, 2026-12-04): take a photo without leaving the chat; the same screen in photo mode
+    var shooting by remember { mutableStateOf(false) }
+    val still = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> shooting = granted }
+    if (shooting) CameraRecorder(
+        onDone = { f -> shooting = false; files += Picked(Uri.fromFile(f), f.name, "image/jpeg") },
+        onClose = { shooting = false },
+        photo = true,
     )
 
     fun edit(v: String) {
@@ -130,16 +148,18 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
                 focusedContainerColor = c.cardTop, unfocusedContainerColor = c.cardTop),
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { pick.launch("*/*") }) { Icon(Icons.Outlined.AttachFile, contentDescription = "Attach a file", tint = c.accent) }
+            AddMenu(
+                onPhoto = { still.launch(Manifest.permission.CAMERA) },
+                onVideo = { camera.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) },
+                onPhotos = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                onFiles = { pick.launch("*/*") },
+            )
             IconButton(onClick = {
                 if (!recording) mic.launch(Manifest.permission.RECORD_AUDIO) else stopVoice()
             }) {
                 Icon(if (recording) Icons.Outlined.Stop else Icons.Outlined.Mic,
                     contentDescription = if (recording) "Stop recording" else "Record a voice note",
                     tint = if (recording) c.danger else c.accent)
-            }
-            IconButton(onClick = { camera.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) }) {
-                Icon(Icons.Outlined.Videocam, contentDescription = "Record a video", tint = c.accent)
             }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -149,6 +169,30 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
                 } else {
                     PocketButton("Send", { take(onSend) })
                 }
+            }
+        }
+    }
+}
+
+/** N5 (James's P5 A): one "+" button holds what to add; the microphone stays on the bar. */
+@Composable
+private fun AddMenu(onPhoto: () -> Unit, onVideo: () -> Unit, onPhotos: () -> Unit, onFiles: () -> Unit) {
+    val c = LocalPocket.current
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.Add, contentDescription = "Add", tint = c.accent) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            listOf(
+                Triple("Take a photo", Icons.Outlined.PhotoCamera, onPhoto),
+                Triple("Record a video", Icons.Outlined.Videocam, onVideo),
+                Triple("Photos", Icons.Outlined.PhotoLibrary, onPhotos),
+                Triple("Files", Icons.Outlined.AttachFile, onFiles),
+            ).forEach { (label, icon, action) ->
+                DropdownMenuItem(
+                    text = { Text(label, color = c.text) },
+                    leadingIcon = { Icon(icon, contentDescription = null, tint = c.accent) },
+                    onClick = { open = false; action() },
+                )
             }
         }
     }

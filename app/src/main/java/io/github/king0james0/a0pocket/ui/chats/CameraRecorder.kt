@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.video.FileOutputOptions
 import androidx.camera.video.Recording
 import androidx.camera.video.VideoRecordEvent
@@ -70,14 +72,18 @@ import java.io.File
  * the file is closed, and the video attaches. It stops by itself at 480 MB, under the plugin's 500 MB (1080p is
  * about 2.5 MB a second, MEASURED on a phone: about 3 minutes). The screen turns with the phone and the recording
  * goes on (the manifest keeps a turn from rebuilding the screen). Sound is recorded when the microphone is allowed.
+ * N5 (0.2.1): with [photo] the same screen takes one photo (a white shutter button); it attaches at once, so the
+ * user never leaves the chat.
  */
 @SuppressLint("MissingPermission")
 @Composable
-fun CameraRecorder(onDone: (File) -> Unit, onClose: () -> Unit) {
+fun CameraRecorder(onDone: (File) -> Unit, onClose: () -> Unit, photo: Boolean = false) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val controller = remember {
-        LifecycleCameraController(context).apply { setEnabledUseCases(CameraController.VIDEO_CAPTURE) }
+        LifecycleCameraController(context).apply {
+            setEnabledUseCases(if (photo) CameraController.IMAGE_CAPTURE else CameraController.VIDEO_CAPTURE)
+        }
     }
     var recording by remember { mutableStateOf<Recording?>(null) }
     var saving by remember { mutableStateOf(false) }
@@ -121,6 +127,23 @@ fun CameraRecorder(onDone: (File) -> Unit, onClose: () -> Unit) {
         }
     }
 
+    fun shoot() {
+        val file = File(File(context.cacheDir, "camera").apply { mkdirs() }, "photo-${System.currentTimeMillis()}.jpg")
+        saving = true
+        controller.takePicture(ImageCapture.OutputFileOptions.Builder(file).build(), ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                    saving = false
+                    if (file.length() > 0) onDone(file) else { file.delete(); onClose() }
+                }
+                override fun onError(e: ImageCaptureException) {
+                    saving = false
+                    file.delete()
+                    Toast.makeText(context, "The photo could not be taken.", Toast.LENGTH_LONG).show()
+                }
+            })
+    }
+
     // Back or X while recording keeps the video (it stops, saves and attaches; its chip's X removes it): a lost
     // 1-minute video is worse than one to remove (James, 2026-12-04).
     FullScreen(onClose = { recording?.let { if (!saving) { saving = true; it.stop() } } ?: run { if (!saving) onClose() } }) {
@@ -154,6 +177,11 @@ fun CameraRecorder(onDone: (File) -> Unit, onClose: () -> Unit) {
             }
             Box(Modifier.fillMaxWidth()) {
                 if (saving) Box(Modifier.align(Alignment.Center).size(72.dp))
+                else if (photo) IconButton(
+                    onClick = ::shoot,
+                    modifier = Modifier.align(Alignment.Center).size(72.dp).border(4.dp, Color.White, CircleShape)
+                        .semantics { contentDescription = "Take the photo" },
+                ) { Box(Modifier.size(56.dp).clip(CircleShape).background(Color.White)) }
                 else IconButton(
                     onClick = { recording?.let { saving = true; it.stop() } ?: start() },
                     modifier = Modifier.align(Alignment.Center).size(72.dp).border(4.dp, Color.White, CircleShape)
