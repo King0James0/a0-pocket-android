@@ -230,20 +230,30 @@ object DemoServer {
 
     private fun summary(t: JsonObject) = JsonObject(t - setOf("prompt", "system_prompt", "last_result"))
 
-    private fun answer(name: String, q: (String) -> String?, b: JsonObject): Pair<Int, JsonObject> {
+    private fun chatOf(id: String?) = chats.firstOrNull { it.id == id }
+    private fun taskAt(id: String?) = tasks.indexOfFirst { it["uuid"]?.jsonPrimitive?.content == id }
+    private val noChat = refuse(404, "chat_not_found", "This chat does not exist on the server.")
+    private val noTask = refuse(404, "task_not_found", "No task has this id.")
+    private fun noRoute(name: String) = refuse(404, "not_found", "Demo mode has no route $name.")
+
+    /** One route of the contract, by its name; N7 (0.2.1): the chat, task and what-is-new routes each have their own function. */
+    private fun answer(name: String, q: (String) -> String?, b: JsonObject): Pair<Int, JsonObject> = when {
+        name.startsWith("chat") || name.startsWith("attachment") || name == "files_get" -> chatRoute(name, q, b)
+        name.startsWith("task") -> taskRoute(name, q, b)
+        name.startsWith("inbox") -> inboxRoute(name, q, b)
+        name == "health" -> ok { put("name", "a0 pocket plugin"); put("version", "demo"); put("contract", PocketApi.CONTRACT) }
+        name == "session" -> ok {
+            put("device_id", DEVICE); put("name", "Demo phone"); put("plugin", "demo")
+            put("contract", PocketApi.CONTRACT); put("agent_zero", "demo")
+        }
+        name == "unpair" -> ok { put("device_id", DEVICE) }
+        name == "client_info" -> ok { put("tz", b["tz"]?.jsonPrimitive?.contentOrNull ?: "") }
+        else -> noRoute(name)
+    }
+
+    private fun chatRoute(name: String, q: (String) -> String?, b: JsonObject): Pair<Int, JsonObject> {
         fun s(k: String) = b[k]?.jsonPrimitive?.contentOrNull
-        fun chatOf(id: String?) = chats.firstOrNull { it.id == id }
-        fun taskAt(id: String?) = tasks.indexOfFirst { it["uuid"]?.jsonPrimitive?.content == id }
-        val noChat = refuse(404, "chat_not_found", "This chat does not exist on the server.")
-        val noTask = refuse(404, "task_not_found", "No task has this id.")
         return when (name) {
-            "health" -> ok { put("name", "a0 pocket plugin"); put("version", "demo"); put("contract", PocketApi.CONTRACT) }
-            "session" -> ok {
-                put("device_id", DEVICE); put("name", "Demo phone"); put("plugin", "demo")
-                put("contract", PocketApi.CONTRACT); put("agent_zero", "demo")
-            }
-            "unpair" -> ok { put("device_id", DEVICE) }
-            "client_info" -> ok { put("tz", s("tz") ?: "") }
             "chats_list" -> ok { put("chats", JsonArray(chats.map(::chatJson))) }
             "chat_create" -> ok { put("chat", chatJson(chat(""))) }
             "chat_delete" -> chatOf(s("context_id"))?.let { c -> chats.remove(c); ok { put("context_id", c.id) } } ?: noChat
@@ -288,6 +298,13 @@ object DemoServer {
                 }
             } ?: noChat
             "attachment_get", "files_get" -> refuse(404, "not_found", "Demo mode keeps no files.")
+            else -> noRoute(name)
+        }
+    }
+
+    private fun taskRoute(name: String, q: (String) -> String?, b: JsonObject): Pair<Int, JsonObject> {
+        fun s(k: String) = b[k]?.jsonPrimitive?.contentOrNull
+        return when (name) {
             "tasks_list" -> ok { put("tasks", JsonArray(tasks.map(::summary))) }
             "task_get" -> taskAt(q("task_id")).takeIf { it >= 0 }?.let { i -> ok { put("task", tasks[i]) } } ?: noTask
             "task_create" -> {
@@ -323,6 +340,12 @@ object DemoServer {
                 val id = tasks.removeAt(i)["uuid"]!!.jsonPrimitive.content
                 ok { put("task_id", id) }
             } ?: noTask
+            else -> noRoute(name)
+        }
+    }
+
+    private fun inboxRoute(name: String, q: (String) -> String?, b: JsonObject): Pair<Int, JsonObject> {
+        return when (name) {
             "inbox_list" -> {
                 val before = q("before_id")?.toLongOrNull() ?: Long.MAX_VALUE
                 val limit = q("limit")?.toIntOrNull()?.coerceIn(1, 100) ?: 50
@@ -341,7 +364,7 @@ object DemoServer {
                 val pick = pick(b); val n = inbox.count(pick); inbox.removeAll(pick)
                 ok { put("deleted", n) }
             }
-            else -> refuse(404, "not_found", "Demo mode has no route $name.")
+            else -> noRoute(name)
         }
     }
 
