@@ -8,11 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Notifications
@@ -70,16 +68,17 @@ fun BellAction() {
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = (-4).dp, y = 4.dp)
-                    .widthIn(min = 16.dp)
-                    .size(width = 18.dp, height = 16.dp)
-                    .clip(if (unread > 9) RoundedCornerShape(8.dp) else CircleShape)
-                    .background(A0PocketColors.Primary),
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(A0PocketColors.Primary)
+                    .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                    .padding(horizontal = 4.dp),               // N6: the badge grows with the text (font scale 1.3 cut it)
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = label,
                     color = A0PocketColors.Background,
                     fontSize = 10.sp,
+                    lineHeight = 12.sp,
                     fontWeight = FontWeight.Bold
                 )
             }

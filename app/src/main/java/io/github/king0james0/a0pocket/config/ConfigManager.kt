@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.io.File
 
 object ConfigManager {
     private const val PREFS = "a0pocket_prefs"
@@ -39,9 +40,6 @@ object ConfigManager {
     private val _demoMode = MutableStateFlow(false)
     val demoModeFlow: StateFlow<Boolean> = _demoMode
 
-    private val _userAvatarPath = MutableStateFlow<String?>(null)
-    val userAvatarPathFlow: StateFlow<String?> = _userAvatarPath
-
     // Whether the BootReceiver auto-launches the foreground service on
     // device boot. Default false — the persistent "Connected to Agent Zero"
     // FGS notification stops reappearing after every reboot (#5).
@@ -55,7 +53,12 @@ object ConfigManager {
         _activeChatContext.value = prefs.getString(K_ACTIVE_CHAT_CONTEXT, DEFAULT_CHAT_CONTEXT)
             ?: DEFAULT_CHAT_CONTEXT
         _demoMode.value = prefs.getBoolean(K_DEMO_MODE, false)
-        _userAvatarPath.value = prefs.getString(K_USER_AVATAR_PATH, null)
+        if (prefs.contains(K_USER_AVATAR_PATH)) {        // 0.2.1 removed the Settings photo: drop what 0.2.0 saved
+            prefs.edit().remove(K_USER_AVATAR_PATH).apply()
+            val dir = File(context.applicationContext.filesDir, "profile")
+            File(dir, "avatar.jpg").delete()
+            dir.delete()                                  // only when empty
+        }
         _autoStartOnBoot.value = prefs.getBoolean(K_AUTO_START_ON_BOOT, false)
         _themeMode.value = ThemeMode.of(prefs.getString(K_THEME_MODE, null))
         _newItemSound.value = prefs.getBoolean(K_NEW_ITEM_SOUND, true)
@@ -157,15 +160,6 @@ object ConfigManager {
         set(value) {
             prefs.edit().putBoolean(K_DEMO_MODE, value).apply()
             _demoMode.value = value
-        }
-
-    var userAvatarPath: String?
-        get() = _userAvatarPath.value
-        set(value) {
-            prefs.edit().apply {
-                if (value == null) remove(K_USER_AVATAR_PATH) else putString(K_USER_AVATAR_PATH, value)
-            }.apply()
-            _userAvatarPath.value = value
         }
 
     /** "Try the demo" (A10): demo mode on. The profile stays the user's own, so a Forget leaves nothing of the demo. */
