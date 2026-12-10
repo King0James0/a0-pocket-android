@@ -2,6 +2,24 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
+- **Files that Agent Zero sends do not show, and its file links do nothing.** James, 2026-12-10, on the
+  phone: he cannot see the attachments, and a tap on a link in a reply does not show what it points to.
+  Agent Zero sends a file to the user as a link in the reply text, not as an attachment: `file://<path>`,
+  `img://<path>`, or a bare path such as `/a0/usr/workdir/report.pdf`. Its web UI turns these into a
+  download, a picture, or the file browser (`webui/js/messages.js`: `convertFilePaths`,
+  `convertImgFilePaths`, `convertPathsToLinks`; `openFileLink` in `file-browser-store.js`). A0 Pocket does
+  not: `ReplyText` (`ui/chats/ReplyText.kt`) opens only `http://` and `https://` links, by design, so a
+  `file://` link does nothing; an `img://` picture does not load; a bare path is not a link. Also, the
+  plugin's `resolve_attachment` (`helpers/chats.py`) serves only files in the chat's own attachment
+  folder, so the app has no way to get a file from Agent Zero's work folder. (Found in the code, 2026-12-10;
+  not yet checked on a phone with a known reply.) Bar: (1) a new keyed plugin route serves one file by its
+  Agent Zero path, with the same limits as the web UI's own download (no path outside what the web UI
+  allows), and a door test refuses `..` and a path outside those limits. (2) In a reply, a `file://` link
+  and a bare file path show as a file row (name, size); a tap downloads it with progress and opens it with
+  the phone's own app for that file type, as `FileChip` does. (3) An `img://` picture shows in the bubble
+  and opens full screen, as `Picture` does. (4) A web link still opens in the browser; any other link
+  shows its target in a short message, so a tap never does nothing. Checked once on the emulator with one
+  reply that holds a PDF as `file://`, a picture as `img://`, a bare path and a web link.
 - **The app has no projects.** Agent Zero (build of 2026-11-17) ships a built-in plugin, Sidebar Folders
   (`plugins/_sidebar_folders`, "Organize chats and tasks by project"). Its sidebar shows each project as a
   folder with the project title, and the project's chats nest under it. A0 Pocket shows a project's chats
