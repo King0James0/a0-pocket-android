@@ -2,6 +2,24 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
+- **The terminal cannot select or copy text, and it is a plain text view, not a real terminal.** James,
+  2026-12-13: in the terminal he cannot highlight and copy any text; he wants a better, richer terminal.
+  Cause, found in the code (2026-12-13): `ConnectedView` (`ui/terminal/TerminalScreen.kt`) shows the
+  scrollback in one plain `Text` with no `SelectionContainer`, so a long press does nothing. The
+  scrollback is a string: `TerminalViewModel.stripAnsi` removes every escape sequence, so there are no
+  colors and no cursor control, and full-screen programs (vim, nano, htop, tmux, less) look garbled, as
+  its own comment says. Input goes through a separate one-line command box, so Tab, Ctrl-C, Esc and the
+  arrow keys cannot be sent. Bar: (1) Select and copy: a long press selects text in the terminal, with
+  drag handles and Copy, and a "Copy all" action copies the visible scrollback; Paste puts the clipboard
+  into the shell. (2) A real terminal emulator: colors, bold and underline show; cursor control and the
+  alternate screen work, so vim, nano, htop, tmux and less draw correctly; the pty size follows the
+  screen size and changes on rotation and when the keyboard opens. Use a proven, maintained terminal
+  emulator library over a hand-rolled one (licence checked before it is added, and its checksum entered
+  in `gradle/verification-metadata.xml`). (3) Keys: the user types into the terminal itself, and a row of
+  extra keys gives Esc, Tab, Ctrl, Alt, the four arrows and `| ~ / -`. (4) Pinch changes the font size,
+  and the size is kept. (5) A web link in the output opens in the browser on a tap. Checked once on the
+  emulator against a throwaway SSH host: select and copy a line, paste it back, `ls --color` shows
+  colors, vim opens and quits with Esc `:q`, htop draws and resizes on rotation, Ctrl-C stops `sleep 100`.
 - **Files that Agent Zero sends do not show, and its file links do nothing.** James, 2026-12-10, on the
   phone: he cannot see the attachments, and a tap on a link in a reply does not show what it points to.
   Agent Zero sends a file to the user as a link in the reply text, not as an attachment: `file://<path>`,
