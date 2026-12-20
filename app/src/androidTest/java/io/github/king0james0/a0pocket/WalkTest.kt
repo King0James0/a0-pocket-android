@@ -4,8 +4,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -83,15 +87,18 @@ class WalkTest {
         waitFor("the first screen; clear the app's data first (adb shell pm clear)") { shown("Try the demo", exact = true) }
         if (url == null || code == null) tap("Try") else pairOnScreen(url, code)
 
-        // chat: send one message and see the reply to its end
+        // chat: send one message and see the reply to its end; then the bell in the open chat opens the what-is-new list
         if (url == null) {
             drawer("Chats"); tap("Tomato watering")
             type("Message", "hello"); tap("Send")
             see("Hello! This is a demo chat")
+            whatIsNew()
+            goToNewest()
         } else {
             see("Type a message to start this chat.")                        // a paired phone opens on a New chat
             type("Message", "hello"); tap("Send")
             see("End of the door stub reply", ms = 60_000)                   // tests/door/stub_model.py REPLY_TEXT
+            whatIsNew()
             drawer("Chats"); see("Active", exact = true)                     // the new chat is in the list, as the open one
         }
 
@@ -107,14 +114,36 @@ class WalkTest {
             drawer("Settings"); drawer("Tasks")                              // the list reloads each time it shows again
         }
 
-        // the what-is-new list: the bell (on Tasks, Terminal and Settings; not on the chat screens) opens it
+        // settings: the contract, then disconnect, which ends on the first screen
+        drawer("Settings"); see("Contract", exact = true); see(PocketApi.CONTRACT, exact = true)
+        tap("Disconnect"); see("Disconnect?", exact = true)
+        ui.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()   // the box's own button, not the card's
+        see("Scan the code")
+    }
+
+    /**
+     * B1: a chat longer than two screens. At the last row there is no "go to the newest message" button (CONTROL);
+     * at the top it shows; one press brings the last row back and the button hides.
+     */
+    private fun goToNewest() {
+        val button = hasContentDescription("Go to the newest message")
+        for (i in 1..8) { type("Message", "walk line $i"); tap("Send"); see("walk line $i") }
+        // the end of a reply scrolls the list to its last row, so the reply must end before the scroll up
+        val stop = hasContentDescription("Stop")
+        runCatching { waitFor("the last reply to start", 3_000) { ui.onAllNodes(stop).fetchSemanticsNodes().isNotEmpty() } }
+        waitFor("the last reply to end") { ui.onAllNodes(stop).fetchSemanticsNodes().isEmpty() }
+        waitFor("no button at the last row", 8_000) { ui.onAllNodes(button).fetchSemanticsNodes().isEmpty() }
+        ui.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        waitFor("the button away from the last row") { ui.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNode(button).performClick()
+        waitFor("the button gone after one press") { ui.onAllNodes(button).fetchSemanticsNodes().isEmpty() }
+        ui.onNode(hasText("walk line 8")).assertIsDisplayed()
+    }
+
+    /** The bell in the open chat's top bar opens the what-is-new list; Back returns to the chat. */
+    private fun whatIsNew() {
         ui.onNode(hasContentDescription("What is new", substring = true)).performClick()
         see("The phone shows no notification while the app is closed.")
         ui.onNodeWithContentDescription("Back").performClick()
-
-        // settings: the contract, then forget the server, which ends on the first screen
-        drawer("Settings"); see("Contract", exact = true); see(PocketApi.CONTRACT, exact = true)
-        tap("Forget this server"); tap("Forget")
-        see("Scan the code")
     }
 }

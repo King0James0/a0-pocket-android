@@ -42,7 +42,7 @@ To update, install a newer APK from this repo's Releases over the old one.
 4. Open the app. Its first screen offers:
    - **Scan the code:** tap **Scan** and point the camera at the QR code; or
    - **Type the code:** tap **Type**, type the address and the 8-character code, and tap **Pair**.
-5. Done. The plugin page now lists your phone. You can remove it there, or with **Forget this server** in the app's Settings.
+5. Done. The plugin page now lists your phone. You can remove it there, or with **Disconnect** in the app's Settings.
 
 ## What it does not do
 

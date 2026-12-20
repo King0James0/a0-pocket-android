@@ -19,8 +19,8 @@ object SettingsText {
         ThemeMode.DARK -> "Dark"
     }
 
-    /** After "Forget this server": the phone always forgets; [serverAgreed] says if the server did too. */
+    /** After "Disconnect": the phone always forgets the server; [serverAgreed] says if the server did too. */
     fun forgotten(serverAgreed: Boolean): String? = if (serverAgreed) null else
-        "The phone forgot the server, but the server did not answer. It still lists this phone: remove it in " +
+        "The phone is disconnected, but the server did not answer. It still lists this phone: remove it in " +
             "Agent Zero, in the a0 pocket plugin's settings."
 }

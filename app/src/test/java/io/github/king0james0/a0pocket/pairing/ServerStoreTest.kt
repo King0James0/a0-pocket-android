@@ -60,7 +60,7 @@ class ServerStoreTest {
         DemoServer.attach()
         assertEquals(DemoServer.URL, PocketServer.url)
         assertTrue("demo mode writes nothing", file.values.isEmpty())
-        ServerStore.clear()                                          // "Forget this server" in demo mode
+        ServerStore.clear()                                          // "Disconnect" in demo mode
         coldStart()
         assertNull(PocketServer.url)
         assertNull(PocketServer.key)

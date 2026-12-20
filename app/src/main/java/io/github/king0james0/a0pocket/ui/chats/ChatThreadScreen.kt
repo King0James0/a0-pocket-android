@@ -1,5 +1,6 @@
 package io.github.king0james0.a0pocket.ui.chats
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,9 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Stop
@@ -20,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +76,9 @@ fun rowsOf(messages: List<Bubble>, queue: List<Queued>, running: Boolean, activi
     return out
 }
 
+/** B1: the "go to the newest message" button shows when the list's last row is not on screen. */
+fun showGoToNewest(lastVisible: Int?, total: Int): Boolean = total > 0 && (lastVisible ?: -1) < total - 1
+
 fun dayLabel(d: LocalDate, today: LocalDate): String = when (d) {
     today -> "Today"
     today.minusDays(1) -> "Yesterday"
@@ -106,6 +113,9 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
     val rows = rowsOf(view.messages, view.queue, view.running, view.activity)
     val list = rememberLazyListState()
     LaunchedEffect(rows.size) { if (rows.isNotEmpty()) list.animateScrollToItem(rows.lastIndex) }
+    val goToNewest by remember(list) {
+        derivedStateOf { showGoToNewest(list.layoutInfo.visibleItemsInfo.lastOrNull()?.index, list.layoutInfo.totalItemsCount) }
+    }
 
     // U1/U2: the gauge and the menu read chat_info, again after each turn and each change of the history
     var info by remember(contextId) { mutableStateOf<PocketChatInfo?>(null) }
@@ -156,7 +166,14 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                         }
                     }
                 }
-            } }
+            }
+                if (goToNewest) Box(Modifier.align(Alignment.BottomEnd).padding(end = PocketSize.gutter, bottom = PocketSize.gap)
+                    .background(c.background, CircleShape)) {                          // solid, so it reads over a bubble
+                    RoundAction(Icons.Outlined.KeyboardArrowDown, "Go to the newest message", c.accent) {
+                        scope.launch { list.animateScrollToItem(list.layoutInfo.totalItemsCount - 1) }
+                    }
+                }
+            }
             view.error?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
             val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()

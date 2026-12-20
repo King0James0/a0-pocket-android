@@ -50,8 +50,8 @@ door gate builds one). Why: the app is only as good as what a fresh install does
    (`<host>` = the emulator's name for the computer it runs on, from Android's emulator networking page;
    `<port>` = the container's HTTPS port).
 
-`WalkTest` types the code into the REAL pairing screen, then walks chat, tasks, the what-is-new list and
-settings, and ends with "Forget this server". With no arguments the same walk runs on demo mode. Why: a unit test
+`WalkTest` types the code into the REAL pairing screen, then walks chat, the what-is-new list (opened from the
+open chat), tasks and settings, and ends with "Disconnect". With no arguments the same walk runs on demo mode. Why: a unit test
 can pass while the screen a user opens is broken. Each step waits for a text on the screen, so a missing reply or
 a changed screen fails that step. Never against a server that someone uses.
 

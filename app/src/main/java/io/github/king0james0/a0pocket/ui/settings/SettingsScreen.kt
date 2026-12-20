@@ -99,14 +99,14 @@ private fun ServerCard(viewModel: SettingsViewModel, onForgotten: () -> Unit) {
         sessionError?.let { Text(it, color = A0PocketColors.Error, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp)) }
         Spacer(Modifier.size(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PocketButton(text = "Read again", onClick = { viewModel.refresh() }, quiet = true, modifier = Modifier.weight(1f))
-            PocketButton(text = "Forget this server", onClick = { confirm = true }, quiet = true, modifier = Modifier.weight(1f))
+            PocketButton(text = "Refresh", onClick = { viewModel.refresh() }, quiet = true, modifier = Modifier.weight(1f))
+            PocketButton(text = "Disconnect", onClick = { confirm = true }, quiet = true, modifier = Modifier.weight(1f))
         }
     }
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Forget this server?") },
+            title = { Text("Disconnect?") },
             text = { Text("The phone removes its key for this server. To use it again, pair again with a new code from Agent Zero.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -115,7 +115,7 @@ private fun ServerCard(viewModel: SettingsViewModel, onForgotten: () -> Unit) {
                         SettingsText.forgotten(agreed)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
                         onForgotten()
                     }
-                }) { Text("Forget", color = A0PocketColors.Error) }
+                }) { Text("Disconnect", color = A0PocketColors.Error) }
             },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } }
         )
