@@ -2,7 +2,8 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
-- **The app cannot run an agent on the phone itself; it needs an Agent Zero server (future feature).**
+- **PART BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 7, commit 88bfefc (Python 3.14.11 inside the app, started by JNI, checked on the rig emulator; A0 Lite itself and the bar below are still to do)**
+  **The app cannot run an agent on the phone itself; it needs an Agent Zero server (future feature).**
   James, 2026-12-17: he wants the app to run the A0 Lite harness (`agent0ai/a0lite`) on the phone and
   point it at a model from anywhere. Read on 2026-12-17: A0 Lite 0.10.0 has the MIT licence, needs Python
   3.12 or newer, uses only the Python standard library, has one tool (the terminal), and its
