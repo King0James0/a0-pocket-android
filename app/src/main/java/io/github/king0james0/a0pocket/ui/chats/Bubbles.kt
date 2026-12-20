@@ -79,11 +79,16 @@ fun MessageBubble(contextId: String, m: Bubble) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             m.attachments.forEach { Attachment(contextId, it, onAccent = user) }
+            val links = remember(m.text, user) { if (user) null else ServerLinks.find(m.text) }     // B4
             if (m.text.isNotEmpty()) {
                 val body = @Composable {
-                    if (user) Text(m.text, style = MaterialTheme.typography.bodyLarge, color = c.onAccent) else ReplyText(m.text)
+                    if (user) Text(m.text, style = MaterialTheme.typography.bodyLarge, color = c.onAccent) else ReplyText(links!!.text)
                 }
                 if (m.final) body() else DisableSelection { body() }      // B13: a growing reply is not selectable
+            }
+            if (m.final && links != null) DisableSelection {               // B4: only a finished reply asks the server
+                links.pictures.forEach { ServerPicture(it) }
+                links.files.forEach { ServerFileRow(it) }
             }
             if (m.final && m.text.isNotEmpty()) DisableSelection {
                 // B12: long-press selects words; this button copies the whole message
@@ -238,6 +243,72 @@ private fun FileChip(contextId: String, name: String, onAccent: Boolean) {
     ) {
         Icon(Icons.Outlined.Description, contentDescription = null, tint = if (onAccent) c.onAccent else c.accent)
         Text(name.substringAfter('_'), style = MaterialTheme.typography.labelMedium, color = if (onAccent) c.onAccent else c.text)
+    }
+}
+
+/** B4: an `img://` picture Agent Zero names in a reply, through `files_get`; a refusal shows the route's sentence. */
+@Composable
+private fun ServerPicture(path: String) {
+    val c = LocalPocket.current
+    val context = LocalContext.current
+    var bitmap by remember(path) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var failed by remember(path) { mutableStateOf<String?>(null) }
+    LaunchedEffect(path) {
+        runCatching { ChatsHub.fetchServerFile(context, path) }
+            .mapCatching { f -> ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }
+            .onSuccess { bitmap = it }.onFailure { failed = it.message ?: "This picture cannot be shown." }
+    }
+    var open by remember { mutableStateOf(false) }
+    val b = bitmap
+    when {
+        b != null -> {
+            Image(b.asImageBitmap(), contentDescription = "Picture ${ServerLinks.name(path)}. Tap to open it full screen",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(PocketSize.control)).clickable { open = true })
+            if (open) PictureViewer(b) { open = false }
+        }
+        failed != null -> Text("${ServerLinks.name(path)}: $failed", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+        else -> Box(Modifier.size(160.dp).clip(RoundedCornerShape(PocketSize.control)).background(c.fill))
+    }
+}
+
+/**
+ * B4: a file Agent Zero names in a reply (`file://` or a bare path): its name and size; a tap downloads it through
+ * `files_get` with progress and opens it in the phone's app. A path the route refuses shows the route's sentence.
+ */
+@Composable
+private fun ServerFileRow(path: String) {
+    val c = LocalPocket.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var size by remember(path) { mutableStateOf<Long?>(null) }
+    var failed by remember(path) { mutableStateOf<String?>(null) }
+    var loading by remember(path) { mutableStateOf<Loading?>(null) }
+    LaunchedEffect(path) {
+        ChatsHub.serverFileSize(context, path).onSuccess { size = it }.onFailure { failed = it.message }
+    }
+    val mb = { b: Long -> if (b < 1024 * 1024) "${(b + 1023) / 1024} KB" else "%.1f MB".format(b / 1048576.0) }
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(PocketSize.control)).background(c.fill)
+            .clickable(onClickLabel = "Download and open") {
+                if (loading == null) scope.launch {
+                    loading = Loading(0, size ?: -1)
+                    runCatching { ChatsHub.fetchServerFile(context, path) { got, total -> loading = Loading(got, total) } }
+                        .onSuccess { failed = null; size = it.length(); ChatsHub.open(context, it) }
+                        .onFailure { failed = it.message ?: "This file cannot be downloaded." }
+                    loading = null
+                }
+            }
+            .heightIn(min = PocketSize.touch).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Outlined.Description, contentDescription = null, tint = c.accent)
+            Text(ServerLinks.name(path), style = MaterialTheme.typography.labelMedium, color = c.text, modifier = Modifier.weight(1f))
+            size?.takeIf { it >= 0 }?.let { Text(mb(it), style = MaterialTheme.typography.labelSmall, color = c.textSecondary) }
+        }
+        loading?.let { Progress(it, c.accent) }
+        failed?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = c.danger) }
     }
 }
 

@@ -68,9 +68,15 @@ object DemoServer {
     private fun now() = OffsetDateTime.now(ZoneId.systemDefault()).toString()
     private fun seconds() = System.currentTimeMillis() / 1000.0
 
-    /** A fresh demo world: two chats, three tasks, two rows in the what-is-new list. */
+    /** A fresh demo world: three chats, three tasks, two rows in the what-is-new list. */
     fun reset() = synchronized(lock) {
         chats.clear(); tasks.clear(); inbox.clear(); nextRow = 1
+        chat("Garden report").also {                                    // B4: the files a reply can name
+            add(it, "user", "Write a short garden report with a photo.")
+            add(it, "assistant", "The report: [garden-report.pdf](file://$FILES/garden-report.pdf)\n\n" +
+                "![The tomato plant](img://$FILES/tomato.png)\n\nMy notes are in $FILES/notes.txt. Last year's log at " +
+                "/root/garden-log.txt is outside the work folder. Watering tips: [the guide](https://example.org/watering)")
+        }
         chat("Plan a weekend walk").also {
             add(it, "user", "Find an easy walk near the lake for Saturday.")
             add(it, "assistant", "The lake loop is 6 km and flat. Start before 10 to miss the heat. Bring water: there is no cafe on the way.")
@@ -158,10 +164,21 @@ object DemoServer {
         val body = req.body?.let { b -> Buffer().also { b.writeTo(it) }.readUtf8() }
             ?.let { runCatching { kotlinx.serialization.json.Json.parseToJsonElement(it).jsonObject }.getOrNull() }
             ?: JsonObject(emptyMap())
+        val file = if (name == "files_get") DEMO_FILES[req.url.queryParameter("path")] else null
+        if (file != null) return@Interceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("demo")
+            .body(java.util.Base64.getDecoder().decode(file.second).toResponseBody(file.first.toMediaType())).build()
         val (code, out) = synchronized(lock) { answer(name, { req.url.queryParameter(it) }, body) }
         Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(code).message("demo")
             .body(out.toString().toResponseBody("application/json".toMediaType())).build()
     }
+
+    // B4: the made-up work folder the "Garden report" reply names; files_get serves these and refuses the rest
+    private const val FILES = "/a0/usr/workdir"
+    private val DEMO_FILES = mapOf(
+        "$FILES/garden-report.pdf" to ("application/pdf" to "JVBERi0xLjQKJSBjcmVhdGVkIGJ5IFBpbGxvdyBQREYgZHJpdmVyCjQgMCBvYmo8PAovVHlwZSAvQ2F0YWxvZwovUGFnZXMgNSAwIFIKPj5lbmRvYmoKNSAwIG9iajw8Ci9UeXBlIC9QYWdlcwovQ291bnQgMQovS2lkcyBbIDIgMCBSIF0KPj5lbmRvYmoKMSAwIG9iajw8Ci9UeXBlIC9YT2JqZWN0Ci9TdWJ0eXBlIC9JbWFnZQovV2lkdGggNjEyCi9IZWlnaHQgMjIwCi9GaWx0ZXIgWyAvQ0NJVFRGYXhEZWNvZGUgXQovRGVjb2RlUGFybXMgWyA8PAovSyAtMQovQmxhY2tJczEgdHJ1ZQovQ29sdW1ucyA2MTIKL1Jvd3MgMjIwCj4+IF0KL0JpdHNQZXJDb21wb25lbnQgMQovQ29sb3JTcGFjZSAvRGV2aWNlR3JheQovTGVuZ3RoIDEzNDAKPj5zdHJlYW0KJqBtDU////////////5DJDLj8gyEfB5DIAiOYFf+G/8N/9kGccgeY+QZxyBwOQ0D/uRZkSCpmmQtCGihUEWhFgJkdMiTIkHmQYgJkcyJB6ELQiQEwQP8IPtMIMLp6hcIPT1CD0wg9f20bJxI5iXOjY2jZDRgsSOKbIaNk4lycSOKbJxLk0bG4kcQF/T1V09Ok3VPT1dU9N09f6V7uk2k/6TpXT6V06Tf/09V/v9b0/1T/9f6/6TaWPpa9evTaTf////gv//////F//5FR/F/xf//9f/4X+v6//9KYDP//Rwv8wGf8wGf/////oL////////6/////9LIWP20rX+1yFj/IWNJtL/Vtf/f/fbX9tb//0uv20rXXtev+rSbS/wk2v9q2trtq2v7a2tr/EJiv2KYl1Y9iXViv2KgikMVwfCYX4YTWzRdrYX7C4QYW+JAhxESCDkMsfIQcRILjiQ7iIkF3yY5DQOIaxEhoccREcRHtL/9tL4rw15DIBpHHH//////////8gaAjkDwLvkFUMgyOQPBhyGQDDkNN8hlOQJH8gpP///+I//kJxJysPZHiBk+IuErLgk5OCbmxAyeE3KgiYZyNy8JuVhG5G5WHsi8ScqDuVhNzOVhFwpyK5nKzKwi8gZJycE3LwliB5WEXCblR6Lt2azOi82CRdtF5ojz79F5sEi84hIvNvRecSP0rNZnRduIUSPPiR5ovD4kecSPNF22Cv0Xmi82CiR5ovOIXpN003t6TaTat7wih0tvSbpJvSSbpvpptJuqb6bSfpum0m94RQ6STe302k3XpN/pek2l4j96XpdJfpdf+k3VfWk/XWk3/elpfWl1//j//evj//t/+l///////r/j////5P/42Db+if8fHpR7f//////+39Rl//H//6MX+XDvp1Ri8uFy4Xy4X1///////06y4Uxf5cL//0F/4N/egv/br3X///////79Bf/////5J3df/yT+SfXJP3///////uv5J//yT/tpf/tpN53zxG9ft+3vt/1+2l/+2v/tpcb03/+35OPbS/tYNtK0tLqO1g7S7SirS2P9tL/+1/9tKDqO0rWD+0v9iv2DKd2KDFMVvsGU7hisMVhiuv2K//DEEU//sU74YpgynfwxX4iIiIiIiIiIiIiIjiIiIiIiCLjiIiIiIiIiIiI+3WlrhJngyQWYj//////kMkMD5A8G7kFlyBhwmZ8grTIZb5DLfIMPoF8ub///2xx//8nhHZb5oIrlYTczlYRcysQPKwi4geS4tycE3Lwm5UGv9F5ojz/iR4PiR5ovOJHmwUSPNF5sFou3fovOISI8/9tW/6fptJum+m0m/SbeEUOkk3St+gkvHxpvrS6+tL9Jv70useLHv//x////X/75cmT9g////+P/b+o9g/bRit////8uC//p1lwtv9BYN///////f4N/+///kn//JP/uv5J9//M/5otL9v/9v9tKN6b8m+ePStdL+0v7S+D+0vbSqO0vS+ZkDKdiu+EVn4Yr38MV2xT4YrYrxERERxERERERERERERH//H/////////////////4AIAIAAsAAAEDAAEAAABkAgAAAQEDAAEAAADcAAAAAgEDAAEAAAABAAAAAwEDAAEAAAAEAAAABgEDAAEAAAABAAAAEQEEAAEAAAAIAAAAFgEDAAEAAADcAAAAFwEEAAEAAAChBAAAGgEFAAEAAAA0BQAAGwEFAAEAAAA8BQAAHAEDAAEAAAABAAAAAAAAAEgAAAABAAAASAAAAAEAAAAKZW5kc3RyZWFtCmVuZG9iagoyIDAgb2JqPDwKL1Jlc291cmNlcyA8PAovUHJvY1NldCBbIC9QREYgL0ltYWdlQiBdCi9YT2JqZWN0IDw8Ci9pbWFnZSAxIDAgUgo+Pgo+PgovTWVkaWFCb3ggWyAwIDAgNjEyLjAgMjIwLjAgXQovQ29udGVudHMgMyAwIFIKL1R5cGUgL1BhZ2UKL1BhcmVudCA1IDAgUgo+PmVuZG9iagozIDAgb2JqPDwKL0xlbmd0aCA0Nwo+PnN0cmVhbQpxIDYxMi4wMDAwMDAgMCAwIDIyMC4wMDAwMDAgMCAwIGNtIC9pbWFnZSBEbyBRCgplbmRzdHJlYW0KZW5kb2JqCjYgMCBvYmo8PAovQ3JlYXRpb25EYXRlIChEOjIwMjYwMTAxMDAwMDAwWikKL01vZERhdGUgKEQ6MjAyNjAxMDEwMDAwMDBaKQo+PmVuZG9iagp4cmVmCjAgNwowMDAwMDAwMDAwIDY1NTM2IGYgCjAwMDAwMDAxNDQgMDAwMDAgbiAKMDAwMDAwMTcyNyAwMDAwMCBuIAowMDAwMDAxODg5IDAwMDAwIG4gCjAwMDAwMDAwNDAgMDAwMDAgbiAKMDAwMDAwMDA4NyAwMDAwMCBuIAowMDAwMDAxOTg0IDAwMDAwIG4gCnRyYWlsZXIKPDwKL1Jvb3QgNCAwIFIKL1NpemUgNwovSW5mbyA2IDAgUgo+PgpzdGFydHhyZWYKMjA2NgolJUVPRg=="),
+        "$FILES/tomato.png" to ("image/png" to "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAABJElEQVR42u2avRHCMAyFZR0TsA49BwU9IzEKPQ0LZBdo6KihMEeLbP3Yxk9VCu5Jn56SC3LS7XmnkYNp8AAAAAAAgD8H2J72cKAdQG6/qwlwQDb9fibAAfHDx8kEOFDy7PcwAQ4UttnchJWh1mOzIyI6JMnP1svVJGky+U/8KZ3o+Kv6HOfLK1/oMbQA39I1ocHg5tUrdbh59Uo17qF6jSZ3Un21MvdTfZ0+d1V9RZaZXiVi2l+aaxoHIttflBGv00MAxM+PPC9GCAAAAAAAAOC6NSDnbQVGaBSA+CkSZpxphCJNkOea7CaOMaEoC0dukj30OXgbbq7M8Rt9W01uciphqMatTlasdIzPyOJbkAw/fC3C6OuUUk5ifvcnfHoMAACMHW9mWmyijlIWAgAAAABJRU5ErkJggg=="),
+        "$FILES/notes.txt" to ("text/plain" to "VG9tYXRvZXM6IHdhdGVyIHRoZSBzb2lsLCBub3QgdGhlIGxlYXZlcy4KQmFzaWw6IHBpbmNoIHRoZSBmbG93ZXJzLgo="),
+    )
 
     private fun ok(block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit = {}) =
         200 to buildJsonObject { put("ok", true); block() }
@@ -297,7 +314,9 @@ object DemoServer {
                     put("sha256", "0".repeat(64))
                 }
             } ?: noChat
-            "attachment_get", "files_get" -> refuse(404, "not_found", "Demo mode keeps no files.")
+            "attachment_get" -> refuse(404, "not_found", "Demo mode keeps no files.")
+            "files_get" -> if (q("path").orEmpty().startsWith("$FILES/")) refuse(404, "not_found", "File no longer available on the server.")
+                else refuse(403, "path_forbidden", "This file is outside the folders the phone may read.")
             else -> noRoute(name)
         }
     }

@@ -209,16 +209,67 @@ object ChatsHub {
      * the emulator with a 282 MB video: the player's FileDataSourceException).
      */
     suspend fun fetch(context: Context, contextId: String, name: String,
-                      progress: (got: Long, total: Long) -> Unit = { _, _ -> }): File = withContext(Dispatchers.IO) {
-        val file = downloaded(context, contextId, name)
+                      progress: (got: Long, total: Long) -> Unit = { _, _ -> }): File =
+        download(downloaded(context, contextId, name), { api().attachmentRequest(contextId, name) }, progress) { r ->
+            if (r.code == 404) PocketApiException(404, "not_found", "This file is no longer on the server.")  // B17
+            else PocketApiException(r.code, "http_${r.code}", "The server answered ${r.code}.")
+        }
+
+    /** B4: a file Agent Zero names in a reply, by its server path, through `files_get`; kept in the same cache. */
+    suspend fun fetchServerFile(context: Context, path: String, progress: (got: Long, total: Long) -> Unit = { _, _ -> }): File =
+        try {
+            download(serverFile(context, path), { api().filesRequest(path) }, progress, ::refusal)
+        } catch (e: java.io.IOException) {
+            throw lost()
+        }
+
+    private val sizes = java.util.concurrent.ConcurrentHashMap<String, Result<Long>>()
+
+    /**
+     * B4: a server file's size for its row, before any download: the response's Content-Length, then the line is
+     * closed. `files_get` has no size-only answer, so this costs Agent Zero one read of the file; the server's answer
+     * is kept for the session (a refusal too, so a refused row asks once), a lost network is not.
+     */
+    suspend fun serverFileSize(context: Context, path: String): Result<Long> = withContext(Dispatchers.IO) {
+        val have = serverFile(context, path)
+        if (have.length() > 0) return@withContext Result.success(have.length())
+        val key = "${PocketServer.url}|$path"
+        sizes[key] ?: runCatching {
+            http.newCall(api().filesRequest(path)).execute().use { r ->
+                if (!r.isSuccessful) throw refusal(r)
+                r.body!!.contentLength()
+            }
+        }.recoverCatching { throw if (it is PocketApiException) it else lost() }
+            .also { if ((it.exceptionOrNull() as? PocketApiException)?.status != 0) sizes[key] = it }
+    }
+
+    private fun serverFile(context: Context, path: String): File {
+        val folder = java.security.MessageDigest.getInstance("SHA-256").digest("${PocketServer.url}|$path".toByteArray())
+            .take(8).joinToString("") { "%02x".format(it) }
+        return File(context.cacheDir, "downloads/files/$folder/${io.github.king0james0.a0pocket.ui.chats.ServerLinks.name(path)}")
+    }
+
+    /** The route's own sentence (`{"ok": false, "error": {"message": ...}}`), or the status when it sent none. */
+    private fun refusal(r: okhttp3.Response): PocketApiException {
+        val error = runCatching {
+            kotlinx.serialization.json.Json.parseToJsonElement(r.body!!.string()).let { it as kotlinx.serialization.json.JsonObject }
+                .let { it["error"] as kotlinx.serialization.json.JsonObject }
+        }.getOrNull()
+        fun s(k: String) = (error?.get(k) as? kotlinx.serialization.json.JsonPrimitive)?.content
+        return PocketApiException(r.code, s("code") ?: "http_${r.code}", s("message") ?: "The server answered ${r.code}.")
+    }
+
+    private fun lost() = PocketApiException(0, "no_connection", "The server cannot be reached. Check the network.")
+
+    private suspend fun download(file: File, request: () -> okhttp3.Request, progress: (got: Long, total: Long) -> Unit,
+                                 failed: (okhttp3.Response) -> PocketApiException): File = withContext(Dispatchers.IO) {
         val dir = file.parentFile!!.apply { mkdirs() }
         fetching.getOrPut(file.path) { Mutex() }.withLock {
             if (!file.exists() || file.length() == 0L) {
                 val part = File(dir, file.name + ".part")
                 try {
-                    http.newCall(api().attachmentRequest(contextId, name)).execute().use { r ->
-                        if (r.code == 404) throw PocketApiException(404, "not_found", "This file is no longer on the server.")  // B17
-                        if (!r.isSuccessful) throw PocketApiException(r.code, "http_${r.code}", "The server answered ${r.code}.")
+                    http.newCall(request()).execute().use { r ->
+                        if (!r.isSuccessful) throw failed(r)
                         val total = r.body!!.contentLength()
                         r.body!!.byteStream().use { input ->
                             part.outputStream().use { out ->

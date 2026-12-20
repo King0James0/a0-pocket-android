@@ -47,7 +47,7 @@ class DemoServerTest {
         assertEquals("1.1", demo.health().contract)
         assertEquals("Demo phone", demo.session().name)
         val chats = demo.chatsList().chats
-        assertEquals(2, chats.size)
+        assertEquals(3, chats.size)
         assertEquals(2, demo.chatHistory(chats[0].id).messages.size)
         val made = demo.chatCreate().chat.id
         assertTrue(demo.chatPause(made, true).paused)
@@ -64,6 +64,22 @@ class DemoServerTest {
         assertEquals(1, demo.inboxMarkRead(all = true).changed)
         assertEquals(2, demo.inboxDelete(all = true).deleted)
         assertEquals("ph-demo00000000000", demo.unpair().deviceId)
+        assertTrue(passed.isEmpty())
+    }
+
+    @Test
+    fun theFilesAReplyNamesAreServedAndAnOutsidePathIsRefused() {    // B4: files_get in demo mode
+        fun get(path: String) = http.newCall(demo.filesRequest(path)).execute()
+        get("/a0/usr/workdir/garden-report.pdf").use { r ->
+            assertEquals(200, r.code)
+            assertTrue(r.body!!.string().startsWith("%PDF"))
+        }
+        get("/a0/usr/workdir/tomato.png").use { r -> assertEquals("image/png", r.body!!.contentType().toString()) }
+        get("/root/garden-log.txt").use { r ->
+            assertEquals(403, r.code)
+            assertTrue(r.body!!.string().contains("path_forbidden"))
+        }
+        get("/a0/usr/workdir/gone.txt").use { r -> assertEquals(404, r.code) }
         assertTrue(passed.isEmpty())
     }
 

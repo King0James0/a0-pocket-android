@@ -152,6 +152,9 @@ class PocketApi(
     fun attachmentRequest(contextId: String, name: String): Request =
         request("attachment_get?context_id=${enc(contextId)}&name=${enc(name)}", keyed = true).get().build()
 
+    /** B4: a keyed GET of one file Agent Zero names in a reply, by its server path (`files_get`). */
+    fun filesRequest(path: String): Request = request("files_get?path=${enc(path)}", keyed = true).get().build()
+
     private fun sendBody(contextId: String?, text: String, attachments: List<String>) = buildJsonObject {
         if (contextId != null) put("context_id", contextId)
         put("text", text)

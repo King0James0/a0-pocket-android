@@ -14,9 +14,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import android.widget.Toast
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.font.FontFamily
@@ -29,7 +32,9 @@ import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
+import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
+import kotlinx.coroutines.launch
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
 import org.intellij.markdown.ast.ASTNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
@@ -45,7 +50,8 @@ internal fun tableCells(table: ASTNode): List<List<ASTNode>> =
 /**
  * An A0 reply drawn as markdown (GitHub flavour): bold, italic, headings, lists, inline code, code blocks, links and
  * tables. A user's own text stays plain. Table cells wrap instead of cutting the text off, as the library's own table
- * does. Only web links open: a tel:, file: or other link in a reply does nothing.
+ * does. A tap on a link (B4): a web link opens the browser; a `file://` or `img://` link downloads the file from
+ * Agent Zero (`files_get`) and opens it in the phone's app; any other link says it cannot open. A tap never does nothing.
  */
 @Composable
 fun ReplyText(text: String) {
@@ -53,10 +59,24 @@ fun ReplyText(text: String) {
     val t = MaterialTheme.typography
     val bold = t.bodyLarge.copy(fontWeight = FontWeight.Bold)
     val system = LocalUriHandler.current
-    val web = remember(system) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val web = remember(system, context, scope) {
         object : UriHandler {
             override fun openUri(uri: String) {
-                if (uri.startsWith("https://", ignoreCase = true) || uri.startsWith("http://", ignoreCase = true)) system.openUri(uri)
+                val say = { s: String -> Toast.makeText(context, s, Toast.LENGTH_LONG).show() }
+                when (val target = ServerLinks.target(uri)) {
+                    is ServerLinks.Target.Web -> system.openUri(target.url)
+                    is ServerLinks.Target.File -> {
+                        say("Downloading ${ServerLinks.name(target.path)}…")
+                        scope.launch {
+                            runCatching { ChatsHub.fetchServerFile(context, target.path) }
+                                .onSuccess { ChatsHub.open(context, it) }
+                                .onFailure { say(it.message ?: "This file cannot be downloaded.") }
+                        }
+                    }
+                    ServerLinks.Target.Other -> say("This link cannot be opened on the phone.")
+                }
             }
         }
     }
