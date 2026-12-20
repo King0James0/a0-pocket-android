@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.connectbot:termlib",
+  "artifactVersion": "0.1.0",
+  "name": "termlib",
+  "description": "ConnectBot's terminal emulator Android Compose component using libvterm",
+  "website": "https://github.com/connectbot/termlib",
+  "licenses": ["Apache-2.0", "libvterm-MIT"]
+}

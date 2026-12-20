@@ -12,11 +12,14 @@ import io.github.king0james0.a0pocket.ssh.SshClient
 import io.github.king0james0.a0pocket.ssh.SshKeyManager
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.connectbot.terminal.TerminalEmulator
+import org.connectbot.terminal.TerminalEmulatorFactory
 
 sealed interface TerminalState {
     /** Biometric gate has never passed (or cache expired). */
@@ -46,6 +49,13 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     private val _scrollback = MutableStateFlow("")
     val scrollback: StateFlow<String> = _scrollback.asStateFlow()
 
+    /** The screen the shell draws on (B7): libvterm reads the escape codes; its keys go back to the shell. */
+    val emulator: TerminalEmulator = TerminalEmulatorFactory.create(
+        onKeyboardInput = { sendRaw(it) },
+        onResize = { d -> viewModelScope.launch { SshClient.resize(d.columns, d.rows) } },
+        autoDetectUrls = true
+    )
+
     private val _publicKey = MutableStateFlow<String?>(null)
     val publicKey: StateFlow<String?> = _publicKey.asStateFlow()
 
@@ -57,11 +67,12 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
             // Otherwise wait for the UI to call unlock().
             if (BiometricGate.isUnlocked()) tryConnect()
         }
-        // Collect shell output across the VM lifetime, append (stripped)
-        // to scrollback. SharedFlow has no replay so late collectors won't
+        // Collect shell output across the VM lifetime: the emulator draws it, and a stripped copy
+        // is the text "Copy all" takes. SharedFlow has no replay so late collectors won't
         // miss anything written after collection starts.
         viewModelScope.launch {
             SshClient.shellOutput.collect { bytes ->
+                emulator.writeInput(bytes)
                 val text = String(bytes, Charsets.UTF_8)
                 val clean = stripAnsi(text)
                 val current = _scrollback.value
@@ -94,8 +105,18 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
                 verifier = verifier
             )
                 .onSuccess {
-                    SshClient.openShell()
-                        .onSuccess { _state.value = TerminalState.Connected }
+                    SshClient.openShell(cols = emulator.dimensions.columns, rows = emulator.dimensions.rows)
+                        .onSuccess {
+                            _state.value = TerminalState.Connected
+                            // The session can end without the user (Android closes the socket when the app
+                            // is left): say so, and offer Connect, instead of showing a dead "Connected"
+                            launch {
+                                SshClient.awaitShellEnd()
+                                if (_state.value is TerminalState.Connected) {
+                                    _state.value = TerminalState.NetworkError("the SSH session ended. Connect again.")
+                                }
+                            }
+                        }
                         .onFailure { err ->
                             _state.value = TerminalState.NetworkError(
                                 "shell: ${err.message ?: err.javaClass.simpleName}"
@@ -163,23 +184,23 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Send text + newline to the shell's stdin. */
-    fun sendLine(text: String) {
-        if (_state.value !is TerminalState.Connected) return
-        viewModelScope.launch {
-            SshClient.sendInput((text + "\n").toByteArray(Charsets.UTF_8))
-        }
-    }
+    fun sendLine(text: String) = sendRaw((text + "\n").toByteArray(Charsets.UTF_8))
 
-    /** Raw input (e.g., Ctrl-C = 0x03, Tab = 0x09). Used when we wire a real keyboard. */
+    /** Raw input from the terminal's keys (Ctrl-C = 0x03, Tab = 0x09). */
     fun sendRaw(bytes: ByteArray) {
         if (_state.value !is TerminalState.Connected) return
-        viewModelScope.launch {
-            SshClient.sendInput(bytes)
-        }
+        toShell.trySend(bytes)
+    }
+
+    // One queue, one sender: keys reach the shell in the order they were typed (a coroutine per key
+    // raced on the IO pool and swapped letters)
+    private val toShell = Channel<ByteArray>(Channel.UNLIMITED).also { ch ->
+        viewModelScope.launch { for (bytes in ch) SshClient.sendInput(bytes) }
     }
 
     fun clearScrollback() {
         _scrollback.value = ""
+        emulator.clearScreen()
     }
 
     fun disconnect() {
@@ -192,10 +213,8 @@ class TerminalViewModel(app: Application) : AndroidViewModel(app) {
 
         /**
          * Strip common ANSI escape sequences (CSI, OSC, single-char ESC
-         * sequences) so the scrollback renders as readable text. This is a
-         * dumb terminal — no cursor control, no colors, no alternate screen.
-         * Programs that rely on those (vim, htop, tmux) will look garbled;
-         * bash, ls, cat, ps, cd, env, grep, tail, head, etc. all work fine.
+         * sequences) so "Copy all" takes readable text. The emulator draws
+         * the real screen; this copy is plain text only.
          */
         private val ANSI_CSI = Regex("\u001B\\[[0-?]*[ -/]*[@-~]")
         private val ANSI_OSC = Regex("\u001B\\].*?(?:\u0007|\u001B\\\\)")

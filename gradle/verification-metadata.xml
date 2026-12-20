@@ -28,6 +28,11 @@
   compileSdk 36.1. The walk's libraries move with the BOM: compose ui-test 1.11.2 and kotlinx-coroutines-test 1.9.0
   (11 files), each verified against the .sha256 its repository publishes (Google Maven, Maven Central). The older
   walk entries stay: version resolution can still read their metadata.
+  The terminal (B7): org.connectbot termlib 0.1.0 (Apache-2.0), its aar and Gradle module verified against the .sha256
+  Maven Central publishes; the trust rules leave out the whole org.connectbot group. The app drops the Material,
+  AppCompat and parcelize libraries termlib declares (no class of termlib refers to them), so the release app gains
+  termlib alone, and androidx.core moves from 1.16.0 to the 1.18.0 termlib asks for. Also the ui-test-manifest 1.11.2
+  pom (Google Maven's .sha256): some resolutions read it instead of the Gradle module.
 -->
 <verification-metadata xmlns="https://schema.gradle.org/dependency-verification"
                        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -36,7 +41,7 @@
       <verify-metadata>true</verify-metadata>
       <verify-signatures>false</verify-signatures>
       <trusted-artifacts>
-         <trust group="^(?!junit$|org[.]hamcrest$|io[.]socket$|org[.]sonatype[.]oss$|com[.]mikepenz([.].*)?$|org[.]apache[.]ivy$|androidx[.]test([.].*)?$|androidx[.]compose[.]ui$|org[.]jetbrains[.]kotlinx$|com[.]squareup$|com[.]google[.]code[.]findbugs$|org[.]jetbrains$).*$" regex="true" reason="the existing toolchain; see the comment above"/>
+         <trust group="^(?!junit$|org[.]hamcrest$|io[.]socket$|org[.]sonatype[.]oss$|com[.]mikepenz([.].*)?$|org[.]apache[.]ivy$|androidx[.]test([.].*)?$|androidx[.]compose[.]ui$|org[.]jetbrains[.]kotlinx$|com[.]squareup$|com[.]google[.]code[.]findbugs$|org[.]jetbrains$|org[.]connectbot$).*$" regex="true" reason="the existing toolchain; see the comment above"/>
          <trust group="org.jetbrains" name="^(?!markdown(-jvm)?$).*$" regex="true" reason="the existing toolchain (JetBrains annotations); the markdown parser is verified below"/>
          <trust group="androidx.compose.ui" name="^(?!ui-test).*$" regex="true" reason="the existing toolchain; the walk's ui-test libraries are verified below"/>
          <trust group="org.jetbrains.kotlinx" name="^(?!kotlinx-coroutines-test).*$" regex="true" reason="the existing toolchain; the walk's kotlinx-coroutines-test is verified below"/>
@@ -46,6 +51,14 @@
       </trusted-artifacts>
    </configuration>
    <components>
+      <component group="org.connectbot" name="termlib" version="0.1.0">
+         <artifact name="termlib-0.1.0.aar">
+            <sha256 value="d77b398d7d8d05aa52610de684e66bf0d80e8159ee6a13ae74f286048394a939" origin="Maven Central termlib-0.1.0.aar.sha256"/>
+         </artifact>
+         <artifact name="termlib-0.1.0.module">
+            <sha256 value="46ca5261a5d623c8c26f25b31cd843be4df17e7dddfe194d92d6cf54a06aa6ac" origin="Maven Central termlib-0.1.0.module.sha256"/>
+         </artifact>
+      </component>
       <component group="junit" name="junit" version="4.13.2">
          <artifact name="junit-4.13.2.jar">
             <sha1 value="8ac9e16d933b6fb43bc7f576336b8f4d7eb5ba12" origin="Maven Central junit-4.13.2.jar.sha1"/>
@@ -249,6 +262,9 @@
          </artifact>
          <artifact name="ui-test-manifest-1.11.2.module">
             <sha256 value="4aaf2c7924c4be1cf3fc315e8217d12709edb7bd9d5d17ca04ef8508ed7b74d8" origin="Google Maven ui-test-manifest-1.11.2.module.sha256"/>
+         </artifact>
+         <artifact name="ui-test-manifest-1.11.2.pom">
+            <sha256 value="baf470df53aeb31acc93725a220a0e72e9c03310c21f4e8cf5950ff8d2f028a2" origin="Google Maven ui-test-manifest-1.11.2.pom.sha256"/>
          </artifact>
       </component>
       <component group="androidx.compose.ui" name="ui-test-android" version="1.7.6">

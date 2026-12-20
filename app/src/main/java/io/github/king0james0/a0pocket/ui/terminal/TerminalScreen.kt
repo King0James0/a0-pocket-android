@@ -21,8 +21,22 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.abs
+import org.connectbot.terminal.ModifierManager
+import org.connectbot.terminal.Terminal
+import org.connectbot.terminal.TerminalEmulator
+import org.connectbot.terminal.VTermKey
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -115,7 +129,9 @@ fun TerminalScreen(
                 is TerminalState.Locked -> LockedView(onUnlock = launchBiometric)
                 is TerminalState.Connected -> ConnectedView(
                     scrollback = scrollback,
+                    emulator = viewModel.emulator,
                     onSend = { viewModel.sendLine(it) },
+                    onRaw = { viewModel.sendRaw(it) },
                     onClear = { viewModel.clearScrollback() },
                     onDisconnect = { viewModel.disconnect() }
                 )
@@ -431,7 +447,9 @@ private fun SetupView(
 @Composable
 internal fun ConnectedView(
     scrollback: String,
+    emulator: TerminalEmulator,
     onSend: (String) -> Unit,
+    onRaw: (ByteArray) -> Unit,
     onClear: () -> Unit,
     onDisconnect: () -> Unit
 ) {
@@ -460,33 +478,91 @@ internal fun ConnectedView(
                 Text("Disconnect", color = A0PocketColors.Error, fontSize = 11.sp)
             }
         }
-        val scrollState = rememberScrollState()
-        // Auto-scroll to the bottom whenever scrollback grows.
-        LaunchedEffect(scrollback.length) {
-            if (scrollState.value < scrollState.maxValue) {
-                scrollState.animateScrollTo(scrollState.maxValue)
-            }
-        }
-        Box(
+        // The real terminal (B7): colours, full-screen programs, a long press selects with handles and Copy,
+        // a tap on a web link opens it, and the pty follows its size (rotation, the keyboard)
+        val context = LocalContext.current
+        val links = LocalUriHandler.current
+        val mods = remember { StickyModifiers() }
+        var fontSp by remember { mutableFloatStateOf(ConfigManager.terminalFontSp) }
+        Terminal(
+            terminalEmulator = emulator,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .verticalScroll(scrollState)
-        ) {
-            // a long press selects with handles and Copy (B7a)
-            SelectionContainer {
-                Text(
-                    text = if (scrollback.isEmpty()) "(shell ready — type a command)" else scrollback,
-                    color = if (scrollback.isEmpty()) A0PocketColors.TextDisabled else A0PocketColors.TextPrimary,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-        }
+                .pinchToFontSize(fontSp) { fontSp = it; ConfigManager.terminalFontSp = it },
+            initialFontSize = fontSp.sp,
+            keyboardEnabled = true,
+            modifierManager = mods,
+            onHyperlinkClick = { url ->
+                if (url.startsWith("https://") || url.startsWith("http://")) runCatching { links.openUri(url) }
+            },
+            onPasteRequest = { clipText(context)?.let { onRaw(it.toByteArray(Charsets.UTF_8)) } }
+        )
+        ExtraKeys(emulator, mods)
         CommandInput(onSubmit = onSend)
     }
 }
+
+/** Ctrl and Alt from the extra-keys row: on for the next key, typed on the row or on the keyboard. */
+private class StickyModifiers : ModifierManager {
+    var ctrl by mutableStateOf(false)
+    var alt by mutableStateOf(false)
+    override fun isCtrlActive() = ctrl
+    override fun isAltActive() = alt
+    override fun isShiftActive() = false
+    override fun clearTransients() { ctrl = false; alt = false }
+    fun mask() = (if (alt) 2 else 0) or (if (ctrl) 4 else 0)
+}
+
+/** The keys a phone keyboard lacks. The emulator encodes them, so arrows work in vim and htop too. */
+@Composable
+private fun ExtraKeys(emulator: TerminalEmulator, mods: StickyModifiers) {
+    val vtermKeys = listOf(
+        Triple("Esc", "Esc", VTermKey.ESCAPE), Triple("Tab", "Tab", VTermKey.TAB),
+        Triple("←", "Left", VTermKey.LEFT), Triple("↑", "Up", VTermKey.UP),
+        Triple("↓", "Down", VTermKey.DOWN), Triple("→", "Right", VTermKey.RIGHT)
+    )
+    val keys: List<Triple<String, String, (Int) -> Unit>> =
+        vtermKeys.map { (label, name, k) -> Triple(label, name, { m: Int -> emulator.dispatchKey(m, k) }) } +
+            "|~/-".map { c -> Triple(c.toString(), c.toString(), { m: Int -> emulator.dispatchCharacter(m, c.code) }) }
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = { mods.ctrl = !mods.ctrl }) {
+            Text("Ctrl", color = if (mods.ctrl) A0PocketColors.Primary else A0PocketColors.TextSecondary, fontSize = 13.sp)
+        }
+        TextButton(onClick = { mods.alt = !mods.alt }) {
+            Text("Alt", color = if (mods.alt) A0PocketColors.Primary else A0PocketColors.TextSecondary, fontSize = 13.sp)
+        }
+        keys.forEach { (label, name, send) ->
+            TextButton(
+                onClick = { send(mods.mask()); mods.clearTransients() },
+                modifier = Modifier.semantics { contentDescription = name }
+            ) {
+                Text(label, color = A0PocketColors.TextSecondary, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+    }
+}
+
+/** A two-finger pinch sets the terminal's text size; the size is kept for next time (B7). The library's own
+ *  pinch only zooms while the fingers are down, so this watches the same gesture without taking it. */
+private fun Modifier.pinchToFontSize(sp: Float, onSize: (Float) -> Unit) = pointerInput(sp) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        var zoom = 1f
+        var pinched = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } > 1) { zoom *= event.calculateZoom(); pinched = true }
+        } while (event.changes.any { it.pressed })
+        if (pinched && abs(zoom - 1f) > 0.05f) onSize((sp * zoom).coerceIn(6f, 30f))
+    }
+}
+
+private fun clipText(context: Context): String? =
+    (context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.primaryClip?.getItemAt(0)?.text?.toString()
 
 @Composable
 private fun CommandInput(onSubmit: (String) -> Unit) {

@@ -11,7 +11,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.compose.runtime.remember
 import io.github.king0james0.a0pocket.ui.terminal.ConnectedView
+import org.connectbot.terminal.TerminalEmulatorFactory
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +38,10 @@ class TerminalCopyTest {
         val scrollback = "$ ls\nnotes.txt  photos\n$ echo done\ndone\n"
         val sent = mutableListOf<String>()
         ui.runOnUiThread { clipboard.setPrimaryClip(ClipData.newPlainText("t", "planted")) }
-        ui.setContent { ConnectedView(scrollback = scrollback, onSend = { sent += it }, onClear = {}, onDisconnect = {}) }
+        ui.setContent {
+            ConnectedView(scrollback = scrollback, emulator = remember { TerminalEmulatorFactory.create() },
+                onSend = { sent += it }, onRaw = {}, onClear = {}, onDisconnect = {})
+        }
 
         ui.runOnIdle { assertEquals("planted", clip()) }                     // CONTROL
         ui.onNodeWithText("Copy all").performClick()
@@ -52,7 +57,10 @@ class TerminalCopyTest {
 
     @Test
     fun copyAllIsOffWithNoOutput() {
-        ui.setContent { ConnectedView(scrollback = "", onSend = {}, onClear = {}, onDisconnect = {}) }
+        ui.setContent {
+            ConnectedView(scrollback = "", emulator = remember { TerminalEmulatorFactory.create() },
+                onSend = {}, onRaw = {}, onClear = {}, onDisconnect = {})
+        }
         ui.onNodeWithText("Copy all").assertIsNotEnabled()
     }
 }

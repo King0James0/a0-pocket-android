@@ -158,6 +158,13 @@ dependencies {
     implementation(libs.bouncycastle.bcpkix)
     implementation(libs.eddsa)
     implementation(libs.slf4j.simple)
+    implementation(libs.termlib) {                     // the terminal's screen (B7): ConnectBot's emulator, libvterm inside
+        // termlib 0.1.0 declares these, but no class of it refers to them (its resources are 9 strings);
+        // they would only add the View-system Material and AppCompat libraries to the APK
+        exclude(group = "com.google.android.material")
+        exclude(group = "androidx.appcompat")
+        exclude(group = "org.jetbrains.kotlin", module = "kotlin-parcelize-runtime")
+    }
     debugImplementation(libs.androidx.ui.tooling)
     // The emulator walk (BUILD_GATE.md): WalkTest and its runner.
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -10,6 +10,7 @@ import com.hierynomus.sshj.signature.Ed25519PublicKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -73,6 +74,7 @@ object SshClient {
 
     @Volatile private var demoConnected: Boolean = false
     @Volatile private var demoShellOpen: Boolean = false
+    private val demoLine = StringBuilder()
 
     val isConnected: Boolean
         get() = if (ConfigManager.demoMode) demoConnected
@@ -198,12 +200,18 @@ object SshClient {
     /** Write bytes to the shell's pty stdin. Caller appends any line terminator. */
     suspend fun sendInput(bytes: ByteArray): Result<Unit> {
         if (ConfigManager.demoMode) {
-            // Echo the command, emit a canned response, re-emit a prompt.
-            val cmd = String(bytes, Charsets.UTF_8).trimEnd('\n')
+            // Keys come one at a time from the terminal, or as a line from the command box: echo them,
+            // and at Enter emit a canned response and a new prompt. Line ends are \r\n, as a real pty sends.
             val out = StringBuilder()
-            out.append(cmd).append('\n')
-            out.append(demoCommandResponse(cmd)).append('\n')
-            out.append("demo@a0-demo:~$ ")
+            for (ch in String(bytes, Charsets.UTF_8)) when (ch) {
+                '\r', '\n' -> {
+                    out.append("\r\n").append(demoCommandResponse(demoLine.toString()).replace("\n", "\r\n"))
+                    out.append("\r\ndemo@a0-demo:~$ ")
+                    demoLine.clear()
+                }
+                '\u007f', '\b' -> if (demoLine.isNotEmpty()) { demoLine.setLength(demoLine.length - 1); out.append("\b \b") }
+                else -> if (ch >= ' ') { demoLine.append(ch); out.append(ch) }
+            }
             _shellOutput.emit(out.toString().toByteArray(Charsets.UTF_8))
             return Result.success(Unit)
         }
@@ -213,6 +221,20 @@ object SshClient {
                 out.write(bytes)
                 out.flush()
             }.onFailure { LogCollector.w(TAG, "sendInput failed: ${it.message}") }
+        }
+    }
+
+    /** Returns when the open shell's stream ends (the server or Android closed it). Demo mode never ends. */
+    suspend fun awaitShellEnd() {
+        if (ConfigManager.demoMode) awaitCancellation() else readerJob?.join()
+    }
+
+    /** The terminal's size changed: tell the pty, so full-screen programs (vim, htop) redraw to fit (B7). */
+    suspend fun resize(cols: Int, rows: Int) {
+        if (ConfigManager.demoMode) return
+        withContext(Dispatchers.IO) {
+            runCatching { shellCommand?.changeWindowDimensions(cols, rows, 0, 0) }
+                .onFailure { LogCollector.w(TAG, "resize failed: ${it.message}") }
         }
     }
 

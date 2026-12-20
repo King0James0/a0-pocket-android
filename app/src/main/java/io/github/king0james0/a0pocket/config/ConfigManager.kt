@@ -20,6 +20,7 @@ object ConfigManager {
     private const val K_SSH_PORT = "ssh_port"
     private const val K_THEME_MODE = "theme_mode"
     private const val K_NEW_ITEM_SOUND = "new_item_sound"
+    private const val K_TERMINAL_FONT_SP = "terminal_font_sp"
 
     // Empty = no chat selected. Previously a default chat auto-opened
     // a default chat on every launch (#6). Now the user picks/creates one
@@ -129,6 +130,11 @@ object ConfigManager {
                 }
             }.apply()
         }
+
+    /** The terminal's text size in sp; a pinch on the terminal changes it and it is kept (B7). */
+    var terminalFontSp: Float
+        get() = prefs.getFloat(K_TERMINAL_FONT_SP, 11f)
+        set(value) { prefs.edit().putFloat(K_TERMINAL_FONT_SP, value).apply() }
 
     var autoStartOnBoot: Boolean
         get() = _autoStartOnBoot.value
