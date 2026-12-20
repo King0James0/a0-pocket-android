@@ -44,6 +44,14 @@ val pythonPackages = mapOf(
 )
 val pythonUnpacked = layout.buildDirectory.dir("python").get().asFile
 fun pythonTarball(triplet: String) = File(gradle.gradleUserHomeDir, "a0pocket-python/python-$pythonVersion-$triplet.tar.gz")
+// A0 Lite: ONE release, pinned by its tag and the SHA-256 of GitHub's archive of that tag; its files go into the APK
+// as released, and the app adds only its own bridge (src/main/python-app/pocket.py).
+val a0liteVersion = "0.13.1"
+val a0liteTarball = File(gradle.gradleUserHomeDir, "a0pocket-python/a0lite-$a0liteVersion.tar.gz")
+val pinnedDownloads = pythonPackages.values.map { (triplet, pinned) ->
+    Triple("https://www.python.org/ftp/python/$pythonVersion/${pythonTarball(triplet).name}", pythonTarball(triplet), pinned)
+} + Triple("https://github.com/agent0ai/a0lite/archive/refs/tags/v$a0liteVersion.tar.gz", a0liteTarball,
+    "19bc5396faeab35285007f5ce2ba6f04828026a5f82cf4f859f60adffc026183")
 fun sha256(file: File): String = MessageDigest.getInstance("SHA-256").let { digest ->
     file.inputStream().use { input ->
         val buffer = ByteArray(1 shl 16)
@@ -149,19 +157,17 @@ val checkReleaseKey by tasks.registering {
 val offline = gradle.startParameter.isOffline
 val fetchPython by tasks.registering {
     doLast {
-        for ((triplet, pinned) in pythonPackages.values) {
-            val file = pythonTarball(triplet)
+        for ((url, file, pinned) in pinnedDownloads) {
             if (!file.isFile) {
-                if (offline) throw GradleException("Python: ${file.name} is not downloaded yet. Run one build without --offline.")
+                if (offline) throw GradleException("Download: ${file.name} is not downloaded yet. Run one build without --offline.")
                 val part = File(file.path + ".part").apply { parentFile.mkdirs() }
-                URI("https://www.python.org/ftp/python/$pythonVersion/${file.name}").toURL().openStream()
-                    .use { input -> part.outputStream().use { input.copyTo(it) } }
+                URI(url).toURL().openStream().use { input -> part.outputStream().use { input.copyTo(it) } }
                 val got = sha256(part)
-                if (got != pinned) { part.delete(); throw GradleException("Python: python.org sent ${file.name} with SHA-256 $got, not the pinned $pinned.") }
+                if (got != pinned) { part.delete(); throw GradleException("Download: $url sent SHA-256 $got, not the pinned $pinned.") }
                 part.renameTo(file)
             }
             val got = sha256(file)
-            if (got != pinned) throw GradleException("Python: $file has SHA-256 $got, not the pinned $pinned. Delete the file and build again.")
+            if (got != pinned) throw GradleException("Download: $file has SHA-256 $got, not the pinned $pinned. Delete the file and build again.")
         }
     }
 }
@@ -172,7 +178,14 @@ val unpackPython by tasks.registering(Sync::class) {
             include("prefix/include/**", "prefix/lib/libpython3.14.so", "prefix/lib/lib*_python.so", "prefix/lib/python3.14/**")
         }
     }
+    into("a0lite") { from(tarTree(a0liteTarball)) { include("a0lite-$a0liteVersion/a0lite/**", "a0lite-$a0liteVersion/LICENSE") } }
     into(pythonUnpacked)
+    // The checksum list of A0 Lite's files, from the pinned archive: the app's test compares the phone's copy with it.
+    doLast {
+        val root = File(pythonUnpacked, "a0lite/a0lite-$a0liteVersion/a0lite")
+        val sums = root.walkTopDown().filter { it.isFile }.map { "${sha256(it)}  ${it.relativeTo(root).invariantSeparatorsPath}" }
+        File(pythonUnpacked, "a0lite.sha256").writeText(sums.sorted().joinToString("\n", postfix = "\n"))
+    }
 }
 
 // What an app does not use stays out of the APK: the test suite and its modules, IDLE, Tk, ensurepip, pydoc's
@@ -195,6 +208,8 @@ androidComponents.onVariants { variant ->
         for (abi in pythonPackages.keys) into("python-abi/$abi/lib/python3.14") {
             from(File(pythonUnpacked, "$abi/prefix/lib/python3.14")) { include(pythonPerAbi); exclude(pythonLeftOut) }
         }
+        into("python-app") { from("src/main/python-app", File(pythonUnpacked, "a0lite.sha256")) }
+        into("python-app/a0lite") { from(File(pythonUnpacked, "a0lite/a0lite-$a0liteVersion/a0lite")) }
         // the APK packer unzips a file whose name ends in .gz; python.org's library has none today
         eachFile { if (this.name.endsWith(".gz")) throw GradleException("Python: ${this.path} ends in .gz, which the APK packer changes") }
         into(outputDir)

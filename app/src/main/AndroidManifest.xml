@@ -53,6 +53,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
+        <!-- L2: A0 Lite in a process of its own (one chat per process; lite/A0Lite.kt) -->
+        <service
+            android:name=".lite.A0LiteService"
+            android:exported="false"
+            android:process=":a0lite" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

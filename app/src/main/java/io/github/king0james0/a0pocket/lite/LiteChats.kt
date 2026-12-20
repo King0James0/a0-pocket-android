@@ -1,0 +1,255 @@
+package io.github.king0james0.a0pocket.lite
+
+import android.app.ActivityManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import android.os.IBinder
+import android.os.Process
+import io.github.king0james0.a0pocket.api.PocketApiException
+import io.github.king0james0.a0pocket.api.models.PocketChat
+import io.github.king0james0.a0pocket.api.models.PocketHistory
+import io.github.king0james0.a0pocket.api.models.PocketSent
+import io.github.king0james0.a0pocket.chats.ChatBackend
+import io.github.king0james0.a0pocket.chats.ChatStore
+import io.github.king0james0.a0pocket.chats.PAGE
+import io.github.king0james0.a0pocket.python.PythonRuntime
+import io.github.king0james0.a0pocket.util.LogCollector
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import java.io.File
+import java.io.OutputStream
+import java.time.Instant
+import java.time.ZoneOffset
+
+/**
+ * The app's side of A0 Lite: the `:a0lite` process ([A0LiteService]) and A0 Lite's own session socket, on which
+ * pocket.py answers `{"type": "pocket"}` messages with the events of each turn. One chat runs at a time.
+ */
+object LiteLink {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val lock = Mutex()
+    private lateinit var app: Context
+    private var binding: ServiceConnection? = null
+    private var socket: LocalSocket? = null
+    private var out: OutputStream? = null
+    @Volatile var chat: String? = null
+        private set
+    @Volatile var running = false
+        private set
+    private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 1024)
+    val events: SharedFlow<JsonObject> = _events
+
+    fun init(context: Context) { app = context.applicationContext }
+
+    /** Opens the saved chat [want], or a new chat when it is null, and returns its id. */
+    suspend fun open(want: String?): String = lock.withLock {
+        if (want != null && want == chat && socket != null) return want
+        PythonRuntime.unavailableReason()?.let { throw PocketApiException(0, "no_python", it) }
+        withContext(Dispatchers.IO) {
+            end()
+            val connection = object : ServiceConnection {
+                override fun onServiceConnected(name: ComponentName?, service: IBinder?) {}
+                override fun onServiceDisconnected(name: ComponentName?) {}
+            }
+            app.bindService(Intent(app, A0LiteService::class.java).putExtra(A0LiteService.EXTRA_CHAT, want), connection, Context.BIND_AUTO_CREATE)
+            binding = connection
+            val s = connect()
+            val reader = s.inputStream.bufferedReader()
+            val o = s.outputStream
+            val hello = try {
+                o.write(line("listen"))
+                Json.parseToJsonElement(reader.readLine() ?: throw java.io.IOException("closed")).jsonObject
+            } catch (e: java.io.IOException) {
+                end()
+                throw notStarted()
+            }
+            val missing = hello["missing"]?.jsonArray?.map { (it as JsonPrimitive).content }.orEmpty()
+            if (missing.isNotEmpty()) {
+                end()
+                throw PocketApiException(0, "a0lite_hooks", "A0 Lite ${A0Lite.VERSION} does not have what the app uses: ${missing.joinToString()}.")
+            }
+            s.soTimeout = 0
+            socket = s; out = o
+            chat = (hello["chat"] as? JsonPrimitive)?.contentOrNull ?: throw notStarted()
+            running = (hello["running"] as? JsonPrimitive)?.booleanOrNull == true
+            scope.launch {
+                runCatching {
+                    reader.lineSequence().forEach { text ->
+                        val e = Json.parseToJsonElement(text).jsonObject
+                        if (e.str("event") == "busy") running = e["running"].let { (it as? JsonPrimitive)?.booleanOrNull } == true
+                        _events.emit(e)
+                    }
+                }
+                if (socket === s) {
+                    running = false
+                    _events.emit(buildJsonObject { put("event", "gone") })
+                }
+            }
+            chat!!
+        }
+    }
+
+    fun send(text: String) = write(line("send", text))
+
+    fun stop() = write(line("stop"))
+
+    /** Deletes a saved chat with all its files; an open one ends first. */
+    suspend fun delete(id: String) = lock.withLock {
+        withContext(Dispatchers.IO) {
+            if (id == chat) end()
+            File(A0Lite.chats(app), id).deleteRecursively()
+        }
+    }
+
+    /** The saved chats, latest first. */
+    fun chats(): List<PocketChat> = A0Lite.chats(app).listFiles().orEmpty().filter { File(it, "meta.json").isFile }.map { dir ->
+        val meta = runCatching { Json.parseToJsonElement(File(dir, "meta.json").readText()).jsonObject }.getOrNull()
+        val file = File(dir, "messages.jsonl")
+        val first = if (file.isFile) A0Lite.messages(file.readLines()).firstOrNull { it.role == "user" }?.content.orEmpty() else ""
+        PocketChat(dir.name, name = (meta?.str("title") ?: first).lineSequence().firstOrNull().orEmpty().take(60),
+            createdAt = meta?.str("created").orEmpty(),
+            lastMessage = Instant.ofEpochMilli(maxOf(dir.lastModified(), file.lastModified())).atOffset(ZoneOffset.UTC).toString(),
+            running = dir.name == chat && running)
+    }.sortedByDescending { it.lastMessage }
+
+    /** Waits for the session socket of the new process; A0 Lite makes it once its session has started. */
+    private suspend fun connect(): LocalSocket {
+        val began = System.currentTimeMillis()
+        while (System.currentTimeMillis() - began < 120_000) {
+            for (file in A0Lite.run(app).listFiles { f -> f.name.endsWith(".sock") }.orEmpty()) {
+                val s = LocalSocket()
+                try {
+                    s.connect(LocalSocketAddress(file.path, LocalSocketAddress.Namespace.FILESYSTEM))
+                    s.soTimeout = 30_000
+                    return s
+                } catch (e: java.io.IOException) {
+                    s.close()
+                }
+            }
+            if (System.currentTimeMillis() - began > 5_000 && pid() == null) break   // the process ended: Python failed
+            delay(200)
+        }
+        end()
+        throw notStarted()
+    }
+
+    /** The open chat's process ends: no other chat can start in it (A0LiteService). */
+    private suspend fun end() {
+        socket?.let { runCatching { it.close() } }
+        socket = null; out = null; chat = null; running = false
+        binding?.let { runCatching { app.unbindService(it) } }
+        binding = null
+        pid()?.let { Process.killProcess(it) }
+        for (i in 0 until 50) { if (pid() == null) break; delay(100) }
+        A0Lite.run(app).listFiles { f -> f.name.endsWith(".sock") }?.forEach { it.delete() }
+    }
+
+    private fun pid(): Int? = (app.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).runningAppProcesses
+        ?.firstOrNull { it.processName == "${app.packageName}:a0lite" }?.pid
+
+    @Synchronized
+    private fun write(bytes: ByteArray) {
+        val o = out ?: throw PocketApiException(0, "a0lite_closed", "A0 Lite is not running. Send the message again.")
+        try {
+            o.write(bytes); o.flush()
+        } catch (e: java.io.IOException) {
+            throw PocketApiException(0, "a0lite_closed", "A0 Lite is not running. Send the message again.")
+        }
+    }
+
+    private fun line(action: String, text: String? = null) = (buildJsonObject {
+        put("type", "pocket"); put("action", action); text?.let { put("text", it) }
+    }.toString() + "\n").toByteArray()
+
+    private fun notStarted() = PocketApiException(0, "a0lite_start", "A0 Lite did not start. The app's log has the reason.")
+        .also { LogCollector.w("A0Lite", it.message) }
+
+    private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+
+    /**
+     * Passes the bridge's events to [store] in the shapes of the server's live socket (ChatStore.onEvent): the reply
+     * streams into a bubble, "Thinking" and each command go to the working row, and the chat is read again from
+     * `messages.jsonl` whenever a message is complete. Runs in [on] so the events keep their order.
+     */
+    fun relay(store: ChatStore, on: CoroutineScope) = on.launch {
+        var live: Int? = null                              // the streaming reply's number, until the chat is read again
+        events.collect { e ->
+            val id = chat ?: return@collect
+            fun event(type: String, vararg fields: Pair<String, Any>) = store.onEvent(buildJsonObject {
+                put("context_id", id); put("type", type)
+                fields.forEach { (k, v) -> if (v is Number) put(k, v) else if (v is Boolean) put(k, v) else put(k, v.toString()) }
+            })
+            val text = e.str("text").orEmpty()
+            when (e.str("event")) {
+                "delta" -> {
+                    val no = live ?: ((store.view(id).value.messages.filter { it.final }.maxOfOrNull { it.no } ?: 0) + 1).also { live = it }
+                    event("delta", "no" to no, "text" to text, "message_id" to "live")
+                }
+                "state", "tool" -> if (text.isNotBlank()) event("activity", "heading" to text)
+                "busy" -> event("state", "running" to (e["running"] as? JsonPrimitive)?.booleanOrNull.let { it == true })
+                "error" -> store.note(id, text)
+                "waiting" -> store.note(id, "A0 Lite cannot reach the model ($text). It keeps trying. Stop ends the turn.")
+                "gone" -> { event("state", "running" to false); store.note(id, "A0 Lite stopped. Send a message to start it again.") }
+            }
+            if (e.str("event") in setOf("state", "result", "say", "busy")) {
+                live = null
+                store.reload(id)
+            }
+        }
+    }
+}
+
+/** The chat store's calls for A0 Lite's chats (ChatStore); the history is read from the chat's own files. */
+object LiteBackend : ChatBackend {
+    private lateinit var app: Context
+    val noFiles = PocketApiException(0, "not_supported", "A0 Lite on the phone cannot take files yet. Send the text alone.")
+
+    fun init(context: Context) { app = context.applicationContext }
+
+    override suspend fun history(contextId: String, beforeNo: Int?): PocketHistory = withContext(Dispatchers.IO) {
+        val dir = File(A0Lite.chats(app), contextId)
+        if (!File(dir, "meta.json").isFile) throw PocketApiException(404, "chat_not_found", "This chat is no longer on the phone.")
+        val file = File(dir, "messages.jsonl")
+        val all = if (file.isFile) A0Lite.messages(file.readLines(), file.lastModified() / 1000.0) else emptyList()
+        PocketHistory(true, contextId, all.filter { beforeNo == null || it.no < beforeNo }.takeLast(PAGE), "", 0,
+            running = LiteLink.chat == contextId && LiteLink.running, paused = false)
+    }
+
+    override suspend fun send(contextId: String?, text: String, attachments: List<String>): PocketSent {
+        if (attachments.isNotEmpty()) throw noFiles
+        val id = LiteLink.open(contextId)
+        LiteLink.send(text)
+        return PocketSent(true, id, "", created = contextId == null)
+    }
+
+    override suspend fun intervene(contextId: String, text: String, attachments: List<String>): PocketSent =
+        throw PocketApiException(0, "not_supported", "A0 Lite takes one message at a time. Send it when this turn ends, or press Stop.")
+
+    override suspend fun pause(contextId: String, paused: Boolean) =
+        throw PocketApiException(0, "not_supported", "A0 Lite cannot pause a turn. Stop ends it.")
+
+    override suspend fun stop(contextId: String) {
+        if (LiteLink.chat == contextId) LiteLink.stop()
+    }
+}

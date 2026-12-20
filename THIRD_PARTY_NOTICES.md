@@ -1,11 +1,12 @@
 # Third-party notices
 
-A0 Pocket 0.3.0 for Android includes the 137 libraries below in its release APK. The app's About screen lists the same libraries.
+A0 Pocket 0.3.0 for Android includes the 154 libraries below in its release APK. The app's About screen lists the same libraries.
 
 Made by `python tools/third_party_notice.py` from the release build's dependencies.
 
 | Library | Artifact | Licence |
 |---|---|---|
+| A0 Lite | `ai.agent0:a0lite:0.13.1` | MIT |
 | Activity Compose | `androidx.activity:activity-compose:1.9.3` | Apache-2.0 |
 | Activity Kotlin Extensions | `androidx.activity:activity-ktx:1.9.3` | Apache-2.0 |
 | Activity | `androidx.activity:activity:1.9.3` | Apache-2.0 |
@@ -142,13 +143,38 @@ Made by `python tools/third_party_notice.py` from the release build's dependenci
 | Bouncy Castle Provider | `org.bouncycastle:bcprov-jdk18on:1.78.1` | Bouncy Castle Licence |
 | Bouncy Castle ASN.1 Extension and Utility APIs | `org.bouncycastle:bcutil-jdk18on:1.78.1` | Bouncy Castle Licence |
 | termlib | `org.connectbot:termlib:0.1.0` | Apache-2.0,MIT |
+| Kotlin Libraries bill-of-materials | `org.jetbrains.kotlin:kotlin-bom:1.8.0` | Apache-2.0 |
+| Kotlin Stdlib Jdk7 | `org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.0` | Apache-2.0 |
+| Kotlin Stdlib Jdk8 | `org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0` | Apache-2.0 |
+| Kotlin Stdlib | `org.jetbrains.kotlin:kotlin-stdlib:2.3.21` | Apache-2.0 |
+| kotlinx-collections-immutable | `org.jetbrains.kotlinx:kotlinx-collections-immutable-jvm:0.3.7` | Apache-2.0 |
+| kotlinx-coroutines-android | `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0` | Apache-2.0 |
+| kotlinx-coroutines-bom | `org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.9.0` | Apache-2.0 |
+| kotlinx-coroutines-core | `org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0` | Apache-2.0 |
+| kotlinx-serialization-bom | `org.jetbrains.kotlinx:kotlinx-serialization-bom:1.7.3` | Apache-2.0 |
+| kotlinx-serialization-core | `org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3` | Apache-2.0 |
+| kotlinx-serialization-json | `org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.7.3` | Apache-2.0 |
+| JetBrains Java Annotations | `org.jetbrains:annotations:23.0.0` | Apache-2.0 |
+| markdown | `org.jetbrains:markdown-jvm:0.7.3` | Apache-2.0 |
+| JSpecify annotations | `org.jspecify:jspecify:1.0.0` | Apache-2.0 |
 | Python | `org.python:python-android:3.14.11` | Python Software Foundation License Version 2 (Python 3.14.11, LICENSE.txt),Software built into Python 3.14.11 for Android (OpenSSL, expat, libffi, libmpdec, mimalloc, bzip2, xz, zstd, HACL*, SQLite and more) |
+| SLF4J API Module | `org.slf4j:slf4j-api:2.0.13` | MIT |
+| SLF4J Simple Provider | `org.slf4j:slf4j-simple:2.0.13` | MIT |
 
 ## Licences
 
 - Apache License 2.0: https://spdx.org/licenses/Apache-2.0.html
 - BSD License: https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/LICENSE
 - Bouncy Castle Licence: https://github.com/bcgit/bc-java/blob/r1rv78v1/LICENSE.html
+- CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+- MIT License: https://spdx.org/licenses/MIT.html
+- MIT License (A0 Lite): https://github.com/agent0ai/a0lite/blob/v0.13.1/LICENSE
 - MIT License (libvterm, built into termlib): https://github.com/connectbot/termlib/blob/0.1.0/lib/src/main/cpp/libvterm/LICENSE
 - Python Software Foundation License Version 2 (Python 3.14.11, LICENSE.txt): https://github.com/python/cpython/blob/v3.14.11/LICENSE
 - Software built into Python 3.14.11 for Android (OpenSSL, expat, libffi, libmpdec, mimalloc, bzip2, xz, zstd, HACL*, SQLite and more): https://github.com/python/cpython/blob/v3.14.11/Doc/license.rst
+
+## Licences shown by name only in the app
+
+The About screen names these licences and links to them, but does not show their text:
+
+- CC0 1.0 Universal

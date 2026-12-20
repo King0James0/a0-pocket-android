@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.king0james0.a0pocket.chats.Bubble
 import io.github.king0james0.a0pocket.chats.ChatsHub
+import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.chats.MenuText
 import io.github.king0james0.a0pocket.chats.Queued
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
@@ -126,7 +127,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
 
     A0PocketScaffold(title = title, onMenu = onMenu, actions = {
         if (view.running || view.paused) {                         // O1: round, softly tinted; Stop in red
-            RoundAction(if (view.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,
+            if (!ConfigManager.liteMode) RoundAction(if (view.paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause,   // A0 Lite cannot pause
                 if (view.paused) "Go on" else "Pause", c.accent) { scope.launch { ChatsHub.store.pause(contextId, !view.paused) } }
             RoundAction(Icons.Outlined.Stop, "Stop", c.danger) { scope.launch { ChatsHub.store.stop(contextId) } }
         }

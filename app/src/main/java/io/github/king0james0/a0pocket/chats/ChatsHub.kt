@@ -11,6 +11,8 @@ import io.github.king0james0.a0pocket.api.models.PocketChatInfo
 import io.github.king0james0.a0pocket.api.models.PocketCompacted
 import io.github.king0james0.a0pocket.api.models.PocketProject
 import io.github.king0james0.a0pocket.config.ConfigManager
+import io.github.king0james0.a0pocket.lite.LiteBackend
+import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.live.PocketServer
 import kotlinx.coroutines.CoroutineScope
@@ -37,12 +39,18 @@ object ChatsHub {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = OkHttpClient.Builder().addInterceptor(io.github.king0james0.a0pocket.demo.DemoServer.interceptor).build()
 
-    fun api(): PocketApi = PocketApi(PocketServer.url ?: throw PocketApiException(0, "not_paired", "This phone is not paired yet."),
-        { PocketServer.key }, http)
+    fun api(): PocketApi {
+        if (ConfigManager.liteMode) throw PocketApiException(0, "server_only", "This needs Agent Zero on a server. A0 Lite on the phone does not have it.")
+        return PocketApi(PocketServer.url ?: throw PocketApiException(0, "not_paired", "This phone is not paired yet."), { PocketServer.key }, http)
+    }
 
-    val store = ChatStore(ApiBackend(::api), scope,
+    private val serverStore = ChatStore(ApiBackend(::api), scope,
         subscribe = { id, guid, version -> Live.line.subscribe(id, guid, version) },
         advance = { Live.line.advance(it) })
+    private val liteStore = ChatStore(LiteBackend, scope, subscribe = { _, _, _ -> })
+
+    /** L3: A0 Lite's chats in A0 Lite mode, else the server's; the screens are the same. */
+    val store: ChatStore get() = if (ConfigManager.liteMode) liteStore else serverStore
 
     private val _chats = MutableStateFlow<List<PocketChat>>(emptyList())
     val chats: StateFlow<List<PocketChat>> = _chats
@@ -50,10 +58,16 @@ object ChatsHub {
     val error: StateFlow<String?> = _error
 
     init {
-        scope.launch { Live.line.events.collect { store.onEvent(it) } }
+        scope.launch { Live.line.events.collect { serverStore.onEvent(it) } }
+        LiteLink.relay(liteStore, scope)
     }
 
     suspend fun refresh() {
+        if (ConfigManager.liteMode) {
+            _chats.value = withContext(Dispatchers.IO) { LiteLink.chats() }
+            _error.value = null; _projects.value = null; _foldersOff.value = null
+            return
+        }
         runCatching { api().chatsList().chats }
             .onSuccess {
                 ConfigManager.syncSeen(it.associate { c -> c.id to c.logVersion })     // N4: a chat new to the phone starts read
@@ -111,7 +125,9 @@ object ChatsHub {
      * so `chat_create` comes right before the uploads. Returns the chat's id, or null after an error.
      */
     suspend fun firstSend(context: Context, text: String, files: List<Picked>): String? = try {
-        val id = if (files.isEmpty()) {
+        val id = if (ConfigManager.liteMode) {
+            LiteBackend.send(null, text, files.map { it.name }).contextId
+        } else if (files.isEmpty()) {
             api().chatSend(null, text).contextId
         } else {
             val made = api().chatCreate().chat.id
@@ -138,7 +154,7 @@ object ChatsHub {
         runCatching { api().chatCompact(contextId, action) }
 
     suspend fun delete(contextId: String): Boolean = try {
-        api().chatDelete(contextId)
+        if (ConfigManager.liteMode) LiteLink.delete(contextId) else api().chatDelete(contextId)
         ConfigManager.clearDraft(contextId)            // B18: deleting the chat clears its draft
         refresh()
         true
@@ -184,6 +200,7 @@ object ChatsHub {
             ?: local["$contextId/$name"]
 
     suspend fun upload(context: Context, contextId: String, files: List<Picked>, key: String = contextId): List<String> = files.map { f ->
+        if (ConfigManager.liteMode) throw LiteBackend.noFiles
         val app = context.applicationContext
         val r = app.contentResolver
         val unreadable = PocketApiException(0, "bad_attachment", "This file cannot be read.")

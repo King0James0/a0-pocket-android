@@ -28,9 +28,15 @@ object PythonRuntime {
     fun unavailableReason(supported: Array<String> = Build.SUPPORTED_ABIS): String? =
         if (abiFor(supported) == null) NEEDS_64_BIT else null
 
-    /** Runs Python with [args] (the command line after the program name) and returns its exit status. */
+    /** Python's home: the library, and in `app/` the app's own Python files with A0 Lite (assets `python-app/`). */
+    fun home(context: Context) = File(context.filesDir, "python")
+
+    /**
+     * Runs Python with [args] (the command line after the program name) in [cwd] and returns its exit status.
+     * [prepare] runs after the unpacking, before Python starts.
+     */
     @Synchronized
-    fun run(context: Context, args: List<String>): Int {
+    fun run(context: Context, args: List<String>, cwd: File = context.filesDir, prepare: (home: File) -> Unit = {}): Int {
         val abi = abiFor(Build.SUPPORTED_ABIS) ?: throw IllegalStateException(NEEDS_64_BIT)
         check(!started) { "Python runs once per process" }
         started = true
@@ -38,12 +44,13 @@ object PythonRuntime {
         Os.setenv("TMPDIR", context.cacheDir.path, false)
         // python.org's build has no certificate store of its own; it reads the file this variable names
         Os.setenv("SSL_CERT_FILE", writeCertificates(home).path, true)
+        prepare(home)
         System.loadLibrary("a0python")
-        return runPython(home.path, context.filesDir.path, arrayOf("") + args)
+        return runPython(home.path, cwd.path, arrayOf("") + args)
     }
 
     private fun unpack(context: Context, abi: String): File {
-        val home = File(context.filesDir, "python")
+        val home = home(context)
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val stamp = File(home, ".unpacked")
         val build = "${info.longVersionCode} ${info.lastUpdateTime} $abi"
@@ -51,6 +58,7 @@ object PythonRuntime {
         home.deleteRecursively()
         copyAssets(context.assets, "python", home)
         copyAssets(context.assets, "python-abi/$abi", home)
+        copyAssets(context.assets, "python-app", File(home, "app"))
         stamp.writeText(build)
         return home
     }

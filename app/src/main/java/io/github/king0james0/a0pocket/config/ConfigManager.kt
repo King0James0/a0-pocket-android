@@ -13,6 +13,7 @@ object ConfigManager {
     private const val K_SERVICE_ENABLED = "service_enabled"
     private const val K_ACTIVE_CHAT_CONTEXT = "active_chat_context"
     private const val K_DEMO_MODE = "demo_mode"
+    private const val K_LITE_MODE = "lite_mode"
     private const val K_USER_AVATAR_PATH = "user_avatar_path"
     private const val K_AUTO_START_ON_BOOT = "auto_start_on_boot"
     private const val K_SSH_HOST = "ssh_host"
@@ -200,8 +201,13 @@ object ConfigManager {
         _demoMode.value = true
     }
 
-    /** True in demo mode, or when A3's store gave [io.github.king0james0.a0pocket.live.PocketServer] a server. */
-    fun isConfigured(): Boolean = demoMode || io.github.king0james0.a0pocket.live.PocketServer.url != null
+    /** L2/L3: the chats are A0 Lite's, on the phone, not a server's. The first-start screens set it (Stage 11). */
+    var liteMode: Boolean
+        get() = prefs.getBoolean(K_LITE_MODE, false)
+        set(value) { prefs.edit().putBoolean(K_LITE_MODE, value).apply() }
+
+    /** True in demo mode, in A0 Lite mode, or when A3's store gave [io.github.king0james0.a0pocket.live.PocketServer] a server. */
+    fun isConfigured(): Boolean = demoMode || liteMode || io.github.king0james0.a0pocket.live.PocketServer.url != null
 
     // Per-chat composer drafts. Stored as one SharedPreferences entry per
     // context id ("draft_<id>") so a blank draft is just a missing key and

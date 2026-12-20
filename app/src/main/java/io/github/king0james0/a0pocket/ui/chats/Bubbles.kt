@@ -48,11 +48,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import io.github.king0james0.a0pocket.chats.Bubble
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.chats.Queued
+import io.github.king0james0.a0pocket.config.ConfigManager
+import io.github.king0james0.a0pocket.lite.A0Lite
 import io.github.king0james0.a0pocket.ui.components.PocketCard
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
@@ -67,6 +70,7 @@ private val VIDEO = setOf("mp4", "webm", "mkv", "mov", "3gp", "m4v")
 
 @Composable
 fun MessageBubble(contextId: String, m: Bubble) {
+    if (m.role == "command") return CommandBubble(m)
     val c = LocalPocket.current
     val user = m.role == "user"
     val clipboard = LocalClipboardManager.current
@@ -79,10 +83,11 @@ fun MessageBubble(contextId: String, m: Bubble) {
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             m.attachments.forEach { Attachment(contextId, it, onAccent = user) }
-            val links = remember(m.text, user) { if (user) null else ServerLinks.find(m.text) }     // B4
+            // B4; A0 Lite's files are on the phone, not on a server
+            val links = remember(m.text, user) { if (user || ConfigManager.liteMode) null else ServerLinks.find(m.text) }
             if (m.text.isNotEmpty()) {
                 val body = @Composable {
-                    if (user) Text(m.text, style = MaterialTheme.typography.bodyLarge, color = c.onAccent) else ReplyText(links!!.text)
+                    if (user) Text(m.text, style = MaterialTheme.typography.bodyLarge, color = c.onAccent) else ReplyText(links?.text ?: m.text)
                 }
                 if (m.final) body() else DisableSelection { body() }      // B13: a growing reply is not selectable
             }
@@ -96,6 +101,29 @@ fun MessageBubble(contextId: String, m: Bubble) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = if (user) c.onAccent else c.textSecondary)
                 }
             }
+        }
+    }
+}
+
+private const val FOLDED = 6                       // lines of a command's output shown before "Show all"
+
+/** L3: a command A0 Lite ran, with what it printed (A0Lite.messages); long output is folded. */
+@Composable
+private fun CommandBubble(m: Bubble) {
+    val c = LocalPocket.current
+    val command = m.text.substringBefore(A0Lite.OUTPUT)
+    val output = m.text.substringAfter(A0Lite.OUTPUT, "").trimEnd()
+    val lines = output.lines()
+    var open by remember(m.no) { mutableStateOf(false) }
+    val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(PocketSize.card)).background(c.cardTop)
+        .padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("$ $command", style = mono, color = c.text)
+        if (output.isNotEmpty()) Text(if (open || lines.size <= FOLDED) output else lines.take(FOLDED).joinToString("\n"),
+            style = mono, color = c.textSecondary)
+        if (lines.size > FOLDED) DisableSelection {
+            Text(if (open) "Show less" else "Show all ${lines.size} lines", style = MaterialTheme.typography.labelLarge,
+                color = c.accent, modifier = Modifier.clickable { open = !open }.padding(vertical = 4.dp))
         }
     }
 }
