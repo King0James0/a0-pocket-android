@@ -18,7 +18,7 @@ Known gaps, each with the bar that closes it. Newest first.
   Checked once on the emulator with no server, against a throwaway chat-completions endpoint: a question
   gets a reply, and "list the files here" runs and shows a listing.
 
-- **The terminal cannot select or copy text, and it is a plain text view, not a real terminal.** James,
+- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 6, commits 632815f (select and copy) and 9dc35aa (the real terminal, termlib 0.1.0) (checked on the rig emulator against a throwaway SSH host; a real-phone check is still to do)** **The terminal cannot select or copy text, and it is a plain text view, not a real terminal.** James,
   2026-12-13: in the terminal he cannot highlight and copy any text; he wants a better, richer terminal.
   Cause, found in the code (2026-12-13): `ConnectedView` (`ui/terminal/TerminalScreen.kt`) shows the
   scrollback in one plain `Text` with no `SelectionContainer`, so a long press does nothing. The
