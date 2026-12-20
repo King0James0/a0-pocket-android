@@ -36,7 +36,7 @@ Known gaps, each with the bar that closes it. Newest first.
   and the size is kept. (5) A web link in the output opens in the browser on a tap. Checked once on the
   emulator against a throwaway SSH host: select and copy a line, paste it back, `ls --color` shows
   colors, vim opens and quits with Esc `:q`, htop draws and resizes on rotation, Ctrl-C stops `sleep 100`.
-- **Files that Agent Zero sends do not show, and its file links do nothing.** James, 2026-12-10, on the
+- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 2, commits 7e4eac6 and bf8b961** **Files that Agent Zero sends do not show, and its file links do nothing.** James, 2026-12-10, on the
   phone: he cannot see the attachments, and a tap on a link in a reply does not show what it points to.
   Agent Zero sends a file to the user as a link in the reply text, not as an attachment: `file://<path>`,
   `img://<path>`, or a bare path such as `/a0/usr/workdir/report.pdf`. Its web UI turns these into a
