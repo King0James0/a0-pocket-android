@@ -54,7 +54,7 @@ Known gaps, each with the bar that closes it. Newest first.
   and opens full screen, as `Picture` does. (4) A web link still opens in the browser; any other link
   shows its target in a short message, so a tap never does nothing. Checked once on the emulator with one
   reply that holds a PDF as `file://`, a picture as `img://`, a bare path and a web link.
-- **The app has no projects.** Agent Zero (build of 2026-11-17) ships a built-in plugin, Sidebar Folders
+- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 4, commit de135ed** **The app has no projects.** Agent Zero (build of 2026-11-17) ships a built-in plugin, Sidebar Folders
   (`plugins/_sidebar_folders`, "Organize chats and tasks by project"). Its sidebar shows each project as a
   folder with the project title, and the project's chats nest under it. A0 Pocket shows a project's chats
   as plain chats in one flat list (seen on a real phone, 2026-12-08). The app also cannot make a
