@@ -75,7 +75,7 @@ fun ReplyText(text: String) {
                                 .onFailure { say(it.message ?: "This file cannot be downloaded.") }
                         }
                     }
-                    ServerLinks.Target.Other -> say("This link cannot be opened on the phone.")
+                    ServerLinks.Target.Other -> say("This link cannot be opened on the phone: $uri")
                 }
             }
         }

@@ -75,7 +75,8 @@ object DemoServer {
             add(it, "user", "Write a short garden report with a photo.")
             add(it, "assistant", "The report: [garden-report.pdf](file://$FILES/garden-report.pdf)\n\n" +
                 "![The tomato plant](img://$FILES/tomato.png)\n\nMy notes are in $FILES/notes.txt. Last year's log at " +
-                "/root/garden-log.txt is outside the work folder. Watering tips: [the guide](https://example.org/watering)")
+                "/root/garden-log.txt is outside the work folder. Watering tips: [the guide](https://example.org/watering). " +
+                "Last week's plan: [plan](ftp://example.org/plan.txt)")
         }
         chat("Plan a weekend walk").also {
             add(it, "user", "Find an easy walk near the lake for Saturday.")
