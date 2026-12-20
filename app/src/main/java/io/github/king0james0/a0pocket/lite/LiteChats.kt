@@ -16,6 +16,7 @@ import io.github.king0james0.a0pocket.api.models.PocketSent
 import io.github.king0james0.a0pocket.chats.ChatBackend
 import io.github.king0james0.a0pocket.chats.ChatStore
 import io.github.king0james0.a0pocket.chats.PAGE
+import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.python.PythonRuntime
 import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.coroutines.CoroutineScope
@@ -23,7 +24,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,8 +63,18 @@ object LiteLink {
         private set
     private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 1024)
     val events: SharedFlow<JsonObject> = _events
+    /** L8: the open chat's commands that wait for the user's Allow or Deny. */
+    private val _asks = MutableStateFlow<List<LiteAsk>>(emptyList())
+    val asks: StateFlow<List<LiteAsk>> = _asks
+    /** L9: the open chat's tokens; null until a chat is open. */
+    private val _usage = MutableStateFlow<LiteUsage?>(null)
+    val usage: StateFlow<LiteUsage?> = _usage
+    private val totals by lazy { app.getSharedPreferences("a0lite_usage", Context.MODE_PRIVATE) }
 
-    fun init(context: Context) { app = context.applicationContext }
+    fun init(context: Context) {
+        app = context.applicationContext
+        scope.launch { ConfigManager.commandModeFlow.drop(1).collect { runCatching { write(line("mode")) } } }
+    }
 
     /** Opens the saved chat [want], or a new chat when it is null, and returns its id. */
     suspend fun open(want: String?): String = lock.withLock {
@@ -91,28 +105,66 @@ object LiteLink {
             }
             s.soTimeout = 0
             socket = s; out = o
-            chat = (hello["chat"] as? JsonPrimitive)?.contentOrNull ?: throw notStarted()
+            val id = (hello["chat"] as? JsonPrimitive)?.contentOrNull ?: throw notStarted()
+            chat = id
             running = (hello["running"] as? JsonPrimitive)?.booleanOrNull == true
+            _asks.value = (hello["asks"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { ask(it.jsonObject) }
+            _usage.value = LiteUsage(id, null, false, totals.getLong(id, -1).takeIf { it >= 0 })
             scope.launch {
                 runCatching {
                     reader.lineSequence().forEach { text ->
                         val e = Json.parseToJsonElement(text).jsonObject
-                        if (e.str("event") == "busy") running = e["running"].let { (it as? JsonPrimitive)?.booleanOrNull } == true
+                        follow(id, e)
                         _events.emit(e)
                     }
                 }
                 if (socket === s) {
                     running = false
+                    _asks.value = emptyList()
                     _events.emit(buildJsonObject { put("event", "gone") })
                 }
             }
-            chat!!
+            id
         }
     }
 
     fun send(text: String) = write(line("send", text))
 
     fun stop() = write(line("stop"))
+
+    /** L8: the user's answer to the command [id] waits for. */
+    fun answer(id: Int, allow: Boolean) = write((buildJsonObject {
+        put("type", "pocket"); put("action", "answer"); put("id", id); put("allow", allow)
+    }.toString() + "\n").toByteArray())
+
+    /** The state the events change: running, the waiting commands, and the tokens (summed per turn, kept per chat). */
+    private fun follow(id: String, e: JsonObject) {
+        when (e.str("event")) {
+            "busy" -> {
+                running = (e["running"] as? JsonPrimitive)?.booleanOrNull == true
+                _usage.value = _usage.value?.let { if (running) it.copy(last = null, turned = false) else it.copy(turned = true) }
+            }
+            "ask" -> ask(e)?.let { a -> _asks.value = _asks.value + a }
+            "asked" -> _asks.value = _asks.value.filter { it.id != (e["id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() }
+            "count" -> tokens(e["usage"] as? JsonObject)?.let { n ->
+                val u = _usage.value ?: return@let
+                val total = (u.total ?: 0) + n
+                totals.edit().putLong(id, total).apply()
+                _usage.value = u.copy(last = (u.last ?: 0) + n, turned = true, total = total)
+            }
+        }
+    }
+
+    private fun ask(e: JsonObject): LiteAsk? {
+        val id = (e["id"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: return null
+        return LiteAsk(id, e.str("command").orEmpty())
+    }
+
+    /** The tokens of one model request as the provider counted them; null when it sent no numbers. */
+    internal fun tokens(usage: JsonObject?): Long? {
+        fun n(k: String) = (usage?.get(k) as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+        return n("total_tokens") ?: listOfNotNull(n("prompt_tokens"), n("completion_tokens")).takeIf { it.isNotEmpty() }?.sum()
+    }
 
     /** Deletes a saved chat with all its files; an open one ends first. */
     suspend fun delete(id: String) = lock.withLock {
@@ -158,6 +210,7 @@ object LiteLink {
     private suspend fun end() {
         socket?.let { runCatching { it.close() } }
         socket = null; out = null; chat = null; running = false
+        _asks.value = emptyList()
         binding?.let { runCatching { app.unbindService(it) } }
         binding = null
         pid()?.let { Process.killProcess(it) }
@@ -178,8 +231,9 @@ object LiteLink {
         }
     }
 
+    /** Each message carries the command mode, so a new `:a0lite` process starts with the user's mode (L8). */
     private fun line(action: String, text: String? = null) = (buildJsonObject {
-        put("type", "pocket"); put("action", action); text?.let { put("text", it) }
+        put("type", "pocket"); put("action", action); text?.let { put("text", it) }; put("mode", ConfigManager.commandMode.wire)
     }.toString() + "\n").toByteArray()
 
     private fun notStarted() = PocketApiException(0, "a0lite_start", "A0 Lite did not start. The app's log has the reason.")
@@ -252,4 +306,23 @@ object LiteBackend : ChatBackend {
     override suspend fun stop(contextId: String) {
         if (LiteLink.chat == contextId) LiteLink.stop()
     }
+}
+
+/** L8: a command of the agent that waits for the user's Allow or Deny. */
+data class LiteAsk(val id: Int, val command: String)
+
+/**
+ * L9: [last] = the tokens of the last turn (all its model requests), [total] = the chat's, kept across restarts;
+ * null = the provider sent no numbers. [turned] = a turn has ended or counted since the chat opened.
+ */
+data class LiteUsage(val chat: String, val last: Long?, val turned: Boolean, val total: Long?) {
+    /** The line under the chat; null before there is anything to say. */
+    fun line(): String? {
+        val lastText = last?.let(::format) ?: if (turned) "not reported" else null
+        val totalText = total?.let(::format) ?: if (turned) "not reported" else null
+        if (lastText == null && totalText == null) return null
+        return "Tokens: last reply ${lastText ?: "-"} · this chat ${totalText ?: "-"}"
+    }
+
+    private fun format(n: Long) = "%,d".format(java.util.Locale.US, n)
 }

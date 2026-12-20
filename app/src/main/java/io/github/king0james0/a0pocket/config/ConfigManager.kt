@@ -14,6 +14,7 @@ object ConfigManager {
     private const val K_ACTIVE_CHAT_CONTEXT = "active_chat_context"
     private const val K_DEMO_MODE = "demo_mode"
     private const val K_LITE_MODE = "lite_mode"
+    private const val K_COMMAND_MODE = "command_mode"
     private const val K_USER_AVATAR_PATH = "user_avatar_path"
     private const val K_AUTO_START_ON_BOOT = "auto_start_on_boot"
     private const val K_SSH_HOST = "ssh_host"
@@ -64,6 +65,7 @@ object ConfigManager {
         _autoStartOnBoot.value = prefs.getBoolean(K_AUTO_START_ON_BOOT, false)
         _themeMode.value = ThemeMode.of(prefs.getString(K_THEME_MODE, null))
         _newItemSound.value = prefs.getBoolean(K_NEW_ITEM_SOUND, true)
+        _commandMode.value = CommandMode.of(prefs.getString(K_COMMAND_MODE, null))
         _seen.value = prefs.all.mapNotNull { (k, v) -> if (k.startsWith(SEEN) && v is Int) k.removePrefix(SEEN) to v else null }.toMap()
     }
 
@@ -205,6 +207,21 @@ object ConfigManager {
     var liteMode: Boolean
         get() = prefs.getBoolean(K_LITE_MODE, false)
         set(value) { prefs.edit().putBoolean(K_LITE_MODE, value).apply() }
+
+    /** L8 (D-11, O3): what A0 Lite does before a command. An unknown stored value reads as ASK, the safe one. */
+    enum class CommandMode(val wire: String, val label: String) {
+        ASK("ask", "Restricted"), PLAN("plan", "Plan only"), FREE("free", "Unrestricted");   // names: James, 2026-12-20
+        companion object { fun of(s: String?) = entries.firstOrNull { it.name == s } ?: ASK }
+    }
+
+    private val _commandMode = MutableStateFlow(CommandMode.ASK)
+    val commandModeFlow: StateFlow<CommandMode> = _commandMode
+    var commandMode: CommandMode
+        get() = _commandMode.value
+        set(value) {
+            prefs.edit().putString(K_COMMAND_MODE, value.name).apply()
+            _commandMode.value = value
+        }
 
     /** True in demo mode, in A0 Lite mode, or when A3's store gave [io.github.king0james0.a0pocket.live.PocketServer] a server. */
     fun isConfigured(): Boolean = demoMode || liteMode || io.github.king0james0.a0pocket.live.PocketServer.url != null

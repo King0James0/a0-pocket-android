@@ -1,13 +1,24 @@
 package io.github.king0james0.a0pocket.lite
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.os.Binder
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.Process
 import android.system.Os
 import io.github.king0james0.a0pocket.BuildConfig
+import io.github.king0james0.a0pocket.MainActivity
+import io.github.king0james0.a0pocket.R
 import io.github.king0james0.a0pocket.api.models.PocketMessage
 import io.github.king0james0.a0pocket.python.PythonRuntime
 import io.github.king0james0.a0pocket.util.LogCollector
@@ -15,9 +26,11 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import java.io.File
+import java.io.OutputStream
 import kotlin.concurrent.thread
 
 /**
@@ -100,11 +113,18 @@ object A0Lite {
 
 /**
  * Runs A0 Lite in the app's own second process (`:a0lite`, AndroidManifest.xml): Python runs once per process and
- * A0 Lite holds one chat per process, so the app ends this process to open another chat (LiteLink). Bound, not
- * started: it lives while the app holds it.
+ * A0 Lite holds one chat per process, so the app ends this process to open another chat (LiteLink). Bound: it lives
+ * while the app holds it. L10: while a turn runs it is also started and in the foreground (type specialUse), with a
+ * notification that says what runs and has Stop, so Android does not freeze or end the turn in the background.
  */
 class A0LiteService : Service() {
     private var started = false
+    private val main = Handler(Looper.getMainLooper())
+    @Volatile private var watch: OutputStream? = null
+    private var working = false                                      // main thread from here down
+    private var shown = false
+    private var since = 0L
+    private var doing = "Thinking"
 
     override fun onBind(intent: Intent): IBinder {
         if (!started) {
@@ -118,11 +138,109 @@ class A0LiteService : Service() {
                 LogCollector.w("A0Lite", "A0 Lite ended: ${ended.getOrNull() ?: ended.exceptionOrNull()?.message}")
                 Process.killProcess(Process.myPid())              // Python cannot start twice in one process
             }
+            thread(name = "a0lite-watch", isDaemon = true) { follow() }
         }
         return Binder()
     }
 
+    /** Follows the turns on a connection of its own (pocket.py's `watch`), once A0 Lite's session socket is there. */
+    private fun follow() {
+        val began = System.currentTimeMillis()
+        while (System.currentTimeMillis() - began < 120_000) {
+            val s = LocalSocket()
+            val file = A0Lite.run(this).listFiles { f -> f.name.endsWith(".sock") }?.firstOrNull()
+            if (file != null && runCatching { s.connect(LocalSocketAddress(file.path, LocalSocketAddress.Namespace.FILESYSTEM)) }.isSuccess) {
+                runCatching {
+                    s.use {
+                        watch = s.outputStream.apply { write(WATCH.toByteArray()); flush() }
+                        s.inputStream.bufferedReader().lineSequence().forEach { line ->
+                            val e = Json.parseToJsonElement(line).jsonObject
+                            main.post { on(e) }
+                        }
+                    }
+                }
+                return
+            }
+            s.close()
+            Thread.sleep(200)
+        }
+        LogCollector.w("A0Lite", "the service found no session to follow")
+    }
+
+    private fun on(e: JsonObject) {
+        val text = e.str("text").orEmpty()
+        when (e.str("event")) {
+            "busy" -> {
+                working = (e["running"] as? JsonPrimitive)?.booleanOrNull == true
+                if (working && !shown) {
+                    since = System.currentTimeMillis(); doing = "Thinking"
+                    try {
+                        startForegroundService(Intent(this, A0LiteService::class.java).setAction(RUN))
+                    } catch (ex: RuntimeException) {
+                        LogCollector.w("A0Lite", "no foreground service: ${ex.message}")
+                    }
+                } else if (!working && shown) {
+                    stopForeground(STOP_FOREGROUND_REMOVE); shown = false; stopSelf()
+                }
+                return
+            }
+            "state" -> if (text.isNotBlank()) doing = text else return
+            "tool" -> doing = "Running: $text"
+            "ask" -> doing = "A command waits for your answer. Open the app to allow or deny it."
+            "asked" -> doing = "Thinking"
+            else -> return
+        }
+        if (shown) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            thread { runCatching { watch?.apply { write(STOP.toByteArray()); flush() } } }
+            return START_NOT_STICKY
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL, "A0 Lite tasks", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)                             // DEFAULT so Stop shows unfolded (VoiceService); silent
+                enableVibration(false)
+            })
+        try {
+            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            shown = true
+        } catch (ex: RuntimeException) {
+            LogCollector.w("A0Lite", "startForeground refused: ${ex.message}")
+        }
+        if (!working) {                                         // the turn ended before Android started the service
+            stopForeground(STOP_FOREGROUND_REMOVE); shown = false; stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun notification(): Notification {
+        val stop = PendingIntent.getService(this, 0, Intent(this, A0LiteService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE)
+        val open = PendingIntent.getActivity(this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_agent)
+            .setContentTitle("A0 Lite is working")
+            .setContentText(doing)
+            .setWhen(since).setShowWhen(true).setUsesChronometer(true)
+            .setOngoing(true)
+            .setContentIntent(open)
+            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .build()
+    }
+
+    private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+
     companion object {
         const val EXTRA_CHAT = "chat"
+        const val ACTION_STOP = "io.github.king0james0.a0pocket.lite.STOP"
+        const val NOTIFICATION_ID = 8
+        private const val RUN = "io.github.king0james0.a0pocket.lite.RUN"
+        private const val CHANNEL = "a0lite_task"
+        private const val STOP = "{\"type\": \"pocket\", \"action\": \"stop\"}\n"
+        private const val WATCH = "{\"type\": \"pocket\", \"action\": \"watch\"}\n"
     }
 }

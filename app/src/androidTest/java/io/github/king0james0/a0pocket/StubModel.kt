@@ -123,7 +123,9 @@ class StubModel(private val delayMs: Long = 0) {
             })
             else -> listOf("The tool ", "said: ", text.take(200).replace("\n", " | ")).forEach(::piece)
         }
-        event(buildJsonObject { putJsonArray("choices") {}; putJsonObject("usage") { put("prompt_tokens", 111); put("completion_tokens", 22); put("total_tokens", 133) } })
+        val asked = messages.last { (it.jsonObject["role"] as JsonPrimitive).content == "user" }.jsonObject["content"].toString()
+        if ("nousage" !in asked)                          // L9: a provider that sends no token numbers
+            event(buildJsonObject { putJsonArray("choices") {}; putJsonObject("usage") { put("prompt_tokens", 111); put("completion_tokens", 22); put("total_tokens", 133) } })
         out.write("data: [DONE]\n\n".toByteArray())
         out.flush()
     }

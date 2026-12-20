@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- L10: a task of A0 Lite on the phone keeps running while the app is in the background -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <uses-feature android:name="android.hardware.camera" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -53,11 +55,17 @@
             android:exported="false"
             android:foregroundServiceType="microphone" />
 
-        <!-- L2: A0 Lite in a process of its own (one chat per process; lite/A0Lite.kt) -->
+        <!-- L2: A0 Lite in a process of its own (one chat per process; lite/A0Lite.kt). L10: in the foreground
+             while a turn runs; specialUse, because dataSync stops after 6 hours a day and shortService after 3 minutes -->
         <service
             android:name=".lite.A0LiteService"
             android:exported="false"
-            android:process=":a0lite" />
+            android:foregroundServiceType="specialUse"
+            android:process=":a0lite">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="An AI agent that the user started runs commands on this phone until its task ends or the user presses Stop." />
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -4,20 +4,30 @@ The app copies it to A0 Lite's personal config root (`config/.a0lite/extensions/
 extension. It keeps A0 Lite's session folder in the app's own folder (an app has no /tmp), gives the terminal tool
 Android's shell without any variable that holds a key, reads the user's messages from the app instead of a terminal,
 and answers the app's `{"type": "pocket"}` messages on A0 Lite's own session socket with the events of each turn.
+Before any tool runs, the app's command mode decides: ask the user, run nothing, or run.
 """
 
 import asyncio
 import importlib
+import itertools
 
 from core import kernel, paths, ui
 from core.extensions import Call, after, before
 from extensions import chat, session
+from extensions.tools import Result
 
 session.FOLDER = paths.HOME / "run"
 SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these never reaches the shell
+MODES = ("ask", "plan", "free")  # the app's Restricted, Plan only, Unrestricted
+DENIED = "The user said no to this command. It did not run. Do not run it again unless the user asks for it."
+PLANNED = "Plan only is on: this command did not run, and no command will. Say what you would run and why."
 
 HOOKS: list[str] = []  # every A0 Lite function this file hooks; `missing()` checks each against the pinned release
 listener = None  # how to answer the app's open connection
+watcher = None  # how to answer the app's service in this process (A0LiteService), which only follows the turns
+mode = "ask"  # until the app says another
+asks: dict[int, tuple[str, asyncio.Future]] = {}  # the commands that wait for the user's answer
+numbers = itertools.count(1)
 
 
 def on(kind, target: str):
@@ -40,8 +50,13 @@ def missing() -> list[str]:
 
 
 def emit(event: str, **data) -> None:
-    if listener:
-        listener({"event": event, **data})
+    for reply in (listener, watcher):
+        if reply:
+            reply({"event": event, **data})
+
+
+def pending() -> list[dict]:
+    return [{"id": n, "command": command} for n, (command, _) in asks.items()]
 
 
 @on(before, "extensions.progress.begin")
@@ -59,15 +74,25 @@ async def read(call: Call) -> None:
 
 @on(before, "extensions.session.receive")
 async def receive(call: Call) -> None:
-    global listener
+    global listener, watcher, mode
     message, reply = call.args
     if message.get("type") != "pocket":
         return
     call.result = None
     action = message.get("action")
+    if message.get("mode") in MODES:
+        mode = message["mode"]
     if action == "listen":  # the app's one connection: the newest one gets the events
         listener = reply
-        reply({"event": "hello", "chat": chat.meta.get("id", ""), "missing": missing(), "running": kernel.busy()})
+        reply({"event": "hello", "chat": chat.meta.get("id", ""), "missing": missing(), "running": kernel.busy(),
+               "asks": pending()})
+    elif action == "watch":
+        watcher = reply
+        reply({"event": "busy", "running": kernel.busy(), "stopped": False})
+    elif action == "answer":
+        _, future = asks.get(message.get("id"), ("", None))
+        if future and not future.done():
+            future.set_result(message.get("allow") is True)
     elif action == "send":  # always a message to the agent: a text that starts with "/" is not an A0 Lite command here
         try:
             await (await kernel.answer(str(message.get("text", "")), strict=True))
@@ -82,6 +107,28 @@ async def receive(call: Call) -> None:
 @on(before, "extensions.agent.turn")
 def began(call: Call) -> None:
     emit("busy", running=True)
+
+
+@on(before, "extensions.tools.invoke")
+async def gate(call: Call) -> None:
+    """Every tool runs through `invoke`: in "ask" it waits for the user's Allow or Deny, in "plan" it never runs."""
+    if mode == "free":
+        return
+    if mode == "plan":
+        call.result = Result(PLANNED, False)
+        return
+    tool, arguments = call.args
+    command = str(arguments.get("command") or arguments.get("input") or f"{tool.name} {arguments}")
+    n = next(numbers)
+    asks[n] = (command, future := asyncio.get_running_loop().create_future())
+    emit("ask", id=n, command=command)
+    try:
+        allowed = await future
+    finally:  # also when Stop ends the turn while it waits
+        asks.pop(n, None)
+        emit("asked", id=n)
+    if not allowed:
+        call.result = Result(DENIED, False)
 
 
 @on(after, "extensions.agent.turn")

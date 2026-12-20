@@ -3,6 +3,7 @@ package io.github.king0james0.a0pocket.ui.settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.king0james0.a0pocket.BuildConfig
 import io.github.king0james0.a0pocket.config.ConfigManager
+import io.github.king0james0.a0pocket.config.ConfigManager.CommandMode
 import io.github.king0james0.a0pocket.config.ConfigManager.ThemeMode
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
@@ -55,6 +57,7 @@ fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> U
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ServerCard(viewModel, onForgotten)
+            CommandsCard()
             LookCard()
             AlertsCard()
             TargetCard(viewModel::saveTarget)
@@ -132,6 +135,39 @@ private fun LookCard() {
                 FilterChip(selected = mode == m, onClick = { ConfigManager.themeMode = m }, label = { Text(SettingsText.mode(m)) })
             }
         }
+    }
+}
+
+/** L8 (D-11, O3; the names are James's, 2026-12-20): what A0 Lite on the phone does before a command. "Unrestricted" only through a warning box. */
+@Composable
+private fun CommandsCard() {
+    val mode by ConfigManager.commandModeFlow.collectAsStateWithLifecycle()
+    var warn by remember { mutableStateOf(false) }
+    PocketCard(modifier = Modifier.fillMaxWidth()) {
+        Title("Commands on the phone", "For A0 Lite on this phone. Restricted: each command waits for Allow or Deny. " +
+            "Plan only: the agent says what it would run and runs nothing. Unrestricted: no questions.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {     // "Unrestricted" broke in two in a Row
+            CommandMode.entries.forEach { m ->
+                FilterChip(selected = mode == m, label = { Text(m.label, maxLines = 1, softWrap = false) },
+                    onClick = { if (m == CommandMode.FREE && mode != m) warn = true else ConfigManager.commandMode = m })
+            }
+        }
+        if (mode == CommandMode.FREE) Text("Unrestricted is on.", color = A0PocketColors.Warning, fontSize = 13.sp,
+            modifier = Modifier.padding(top = 4.dp))
+    }
+    if (warn) {
+        AlertDialog(
+            onDismissRequest = { warn = false },
+            title = { Text("Unrestricted?") },
+            text = { Text("A0 Lite then runs every command the model writes, with no question first. A wrong command can " +
+                "change or delete the files the agent can reach on this phone. Restricted is the safe choice.") },
+            confirmButton = {
+                TextButton(onClick = { warn = false; ConfigManager.commandMode = CommandMode.FREE }) {
+                    Text("Unrestricted", color = A0PocketColors.Warning)
+                }
+            },
+            dismissButton = { TextButton(onClick = { warn = false }) { Text("Cancel") } }
+        )
     }
 }
 

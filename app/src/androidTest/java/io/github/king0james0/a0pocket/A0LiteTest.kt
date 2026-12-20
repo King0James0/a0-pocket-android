@@ -3,6 +3,7 @@ package io.github.king0james0.a0pocket
 import android.content.Context
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.lite.A0Lite
 import io.github.king0james0.a0pocket.lite.LiteBackend
 import io.github.king0james0.a0pocket.lite.LiteLink
@@ -114,23 +115,29 @@ class A0LiteTest {
         val error = events.firstOrNull { it.str("event") == "error" }?.str("text").orEmpty()
         assertTrue("the error is a sentence: $error", "400" in error && "the stub refused this" in error)
     }
+}
 
-    /** One turn: the chat [chat] (null: a new one) gets [text]; the bridge's events until the turn ends. */
-    private suspend fun turn(chat: String?, text: String): Pair<String, List<JsonObject>> = kotlinx.coroutines.coroutineScope {
-        val events = mutableListOf<JsonObject>()
+/**
+ * One turn: the chat [chat] (null: a new one) gets [text]; the bridge's events until the turn ends. [during] runs
+ * once the turn has begun (a test answers a command there).
+ */
+suspend fun turn(chat: String?, text: String, during: suspend (List<JsonObject>) -> Unit = {}): Pair<String, List<JsonObject>> =
+    kotlinx.coroutines.coroutineScope {
+        val events = java.util.Collections.synchronizedList(mutableListOf<JsonObject>())
         val job = launch(start = CoroutineStart.UNDISPATCHED) { LiteLink.events.collect { events += it } }
         val id = LiteBackend.send(chat, text, emptyList()).contextId
+        during(events)
         withTimeout(120_000) {
-            while (events.none { it.str("event") == "busy" && it.bool("running") == false }) delay(100)
+            while (events.toList().none { it.str("event") == "busy" && it.bool("running") == false }) delay(100)
         }
         delay(1_000)                                     // an error is written after the turn has ended
         job.cancel()
         id to events.toList()
     }
-}
 
-/** The throwaway model for A0 Lite: its certificate authority (debug builds only), the provider, a test key. */
+/** The throwaway model for A0 Lite: its certificate authority (debug builds only), the provider, a test key. Commands run unrestricted. */
 fun setUpLite(app: Context, stub: StubModel, key: String) {
+    ConfigManager.commandMode = ConfigManager.CommandMode.FREE
     File(app.filesDir, A0Lite.TEST_CA).writeText(stub.caPem)
     val root = A0Lite.root(app).apply { mkdirs() }
     File(root, "config.json").writeText("""{"provider": "stub", "model": "stub-1", "providers": {"stub": {"title": "Stub", "url": "${stub.url}"}}}""")
@@ -140,5 +147,5 @@ fun setUpLite(app: Context, stub: StubModel, key: String) {
 
 fun sha256(file: File): String = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
 
-private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
-private fun JsonObject.bool(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull
+fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+fun JsonObject.bool(k: String) = (this[k] as? JsonPrimitive)?.booleanOrNull

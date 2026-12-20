@@ -177,6 +177,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
             }
             view.error?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
+            if (ConfigManager.liteMode) LitePanel(contextId, view.running)
             val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
             Composer(contextId = contextId, running = view.running, paused = view.paused, uploading = uploads[contextId],
                 onSend = { text, files, context ->
