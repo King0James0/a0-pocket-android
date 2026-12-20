@@ -24,6 +24,10 @@
   Google Maven's .sha256 for androidx, Maven Central's .sha256 for kotlinx-coroutines-test, and Central's .sha1
   for the 8 older files that have no .sha256 there. The trust rules leave out exactly these files, so a changed
   walk library fails the build; the build tools' own javawriter 2.5.0 and jsr305 3.0.2 stay trusted.
+  0.3.0 tool chain (T0, for the terminal library): Kotlin 2.3.21, KSP 2.3.16, Compose BOM 2026.05.01, Room 2.7.2,
+  compileSdk 36.1. The walk's libraries move with the BOM: compose ui-test 1.11.2 and kotlinx-coroutines-test 1.9.0
+  (11 files), each verified against the .sha256 its repository publishes (Google Maven, Maven Central). The older
+  walk entries stay: version resolution can still read their metadata.
 -->
 <verification-metadata xmlns="https://schema.gradle.org/dependency-verification"
                        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -213,6 +217,40 @@
             <sha256 value="a79ffab96e477d235ff6f30b3b6db8afc7a22134b9e20165696943f09b42f609" origin="Google Maven ui-test-1.7.6.jar.sha256"/>
          </artifact>
       </component>
+      <component group="androidx.compose.ui" name="ui-test" version="1.11.2">
+         <artifact name="ui-test-1.11.2.module">
+            <sha256 value="d0b4803f74878d3ad166b1d4c0be56814d0862e9de955ca8799f613ea35cbf5c" origin="Google Maven ui-test-1.11.2.module.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test-android" version="1.11.2">
+         <artifact name="ui-test-android-1.11.2.module">
+            <sha256 value="321437621f1bd860c7d7cd154181da1965d025b01e41c149c10ce986243d5ccc" origin="Google Maven ui-test-android-1.11.2.module.sha256"/>
+         </artifact>
+         <artifact name="ui-test.aar">
+            <sha256 value="06d174c8a8e3496cc85ada7c6e23e22ae66021ed35e54ec3d651d120c970fce6" origin="Google Maven ui-test-android-1.11.2.aar.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test-junit4" version="1.11.2">
+         <artifact name="ui-test-junit4-1.11.2.module">
+            <sha256 value="3e5ff4a143dac6c2a5994d38466c839e3ce6e73d0534869455425b853d949533" origin="Google Maven ui-test-junit4-1.11.2.module.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test-junit4-android" version="1.11.2">
+         <artifact name="ui-test-junit4-android-1.11.2.module">
+            <sha256 value="a0486f17594c55c32c894f1fedeb6c95325438cb656ec5f8f32cacb657934330" origin="Google Maven ui-test-junit4-android-1.11.2.module.sha256"/>
+         </artifact>
+         <artifact name="ui-test-junit4.aar">
+            <sha256 value="3adc0a075d64fa45236a6f5916dd9ee35e444e72df698c806a3135a194a3befe" origin="Google Maven ui-test-junit4-android-1.11.2.aar.sha256"/>
+         </artifact>
+      </component>
+      <component group="androidx.compose.ui" name="ui-test-manifest" version="1.11.2">
+         <artifact name="ui-test-manifest-1.11.2.aar">
+            <sha256 value="2ba40c3e89b49d451c51bb78d9a7d24c819d12124663ebbf859b8120043654f8" origin="Google Maven ui-test-manifest-1.11.2.aar.sha256"/>
+         </artifact>
+         <artifact name="ui-test-manifest-1.11.2.module">
+            <sha256 value="4aaf2c7924c4be1cf3fc315e8217d12709edb7bd9d5d17ca04ef8508ed7b74d8" origin="Google Maven ui-test-manifest-1.11.2.module.sha256"/>
+         </artifact>
+      </component>
       <component group="androidx.compose.ui" name="ui-test-android" version="1.7.6">
          <artifact name="ui-test-android-1.7.6.module">
             <sha256 value="e5263a9ae751afc404a72ba686d0c4cbf469a1b5cd7705641a26ae369f100313" origin="Google Maven ui-test-android-1.7.6.module.sha256"/>
@@ -373,6 +411,19 @@
          </artifact>
          <artifact name="kotlinx-coroutines-test-jvm-1.8.1.module">
             <sha256 value="fb08fc257c900433d2df997bd6c29e049cd9f7bf541c0b776180e0998241f576" origin="Maven Central kotlinx-coroutines-test-jvm-1.8.1.module.sha256"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-test" version="1.9.0">
+         <artifact name="kotlinx-coroutines-test-1.9.0.module">
+            <sha256 value="3a5f38700b2a4eb290e3507a0e3e4f9cc0bd63e70cca7f15e911dbf37c4f44ca" origin="Maven Central kotlinx-coroutines-test-1.9.0.module.sha256"/>
+         </artifact>
+      </component>
+      <component group="org.jetbrains.kotlinx" name="kotlinx-coroutines-test-jvm" version="1.9.0">
+         <artifact name="kotlinx-coroutines-test-jvm-1.9.0.jar">
+            <sha256 value="68b87fa90db3dab1e794ff6078364087c07f87e5e4a4d0c8d3272a222ee8fe7e" origin="Maven Central kotlinx-coroutines-test-jvm-1.9.0.jar.sha256"/>
+         </artifact>
+         <artifact name="kotlinx-coroutines-test-jvm-1.9.0.module">
+            <sha256 value="e2364beb540720b3c117957853379d4ae222058ad88f73a2ac73026c836f839f" origin="Maven Central kotlinx-coroutines-test-jvm-1.9.0.module.sha256"/>
          </artifact>
       </component>
    </components>
