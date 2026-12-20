@@ -21,9 +21,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -42,7 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -425,7 +429,7 @@ private fun SetupView(
 }
 
 @Composable
-private fun ConnectedView(
+internal fun ConnectedView(
     scrollback: String,
     onSend: (String) -> Unit,
     onClear: () -> Unit,
@@ -445,6 +449,10 @@ private fun ConnectedView(
                 fontWeight = FontWeight.Medium
             )
             Spacer(Modifier.weight(1f))
+            val context = LocalContext.current
+            TextButton(onClick = { copyToClipboard(context, scrollback, "Terminal") }, enabled = scrollback.isNotEmpty()) {
+                Text("Copy all", color = A0PocketColors.TextSecondary, fontSize = 11.sp)
+            }
             TextButton(onClick = onClear) {
                 Text("Clear", color = A0PocketColors.TextSecondary, fontSize = 11.sp)
             }
@@ -466,12 +474,15 @@ private fun ConnectedView(
                 .padding(horizontal = 12.dp)
                 .verticalScroll(scrollState)
         ) {
-            Text(
-                text = if (scrollback.isEmpty()) "(shell ready — type a command)" else scrollback,
-                color = if (scrollback.isEmpty()) A0PocketColors.TextDisabled else A0PocketColors.TextPrimary,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace
-            )
+            // a long press selects with handles and Copy (B7a)
+            SelectionContainer {
+                Text(
+                    text = if (scrollback.isEmpty()) "(shell ready — type a command)" else scrollback,
+                    color = if (scrollback.isEmpty()) A0PocketColors.TextDisabled else A0PocketColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
         }
         CommandInput(onSubmit = onSend)
     }
@@ -479,7 +490,8 @@ private fun ConnectedView(
 
 @Composable
 private fun CommandInput(onSubmit: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+    var field by remember { mutableStateOf(TextFieldValue("")) }
+    val text = field.text
     CardSurface(
         modifier = Modifier
             .fillMaxWidth()
@@ -499,8 +511,8 @@ private fun CommandInput(onSubmit: (String) -> Unit) {
                     )
                 }
                 BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
+                    value = field,
+                    onValueChange = { field = it },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 20.dp, max = 120.dp),
                     textStyle = TextStyle(
                         color = A0PocketColors.TextPrimary,
@@ -510,12 +522,22 @@ private fun CommandInput(onSubmit: (String) -> Unit) {
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(A0PocketColors.Primary)
                 )
             }
+            val clipboard = LocalContext.current.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            // Paste goes in at the cursor (over a selection) and the cursor ends after it, so typing goes on there
+            IconButton(onClick = {
+                clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.let { clip ->
+                    val s = field.selection
+                    field = TextFieldValue(text.replaceRange(s.min, s.max, clip), TextRange(s.min + clip.length))
+                }
+            }) {
+                Icon(Icons.Outlined.ContentPaste, contentDescription = "Paste", tint = A0PocketColors.TextSecondary)
+            }
             IconButton(
                 onClick = {
                     val toSend = text.trim()
                     if (toSend.isNotEmpty()) {
                         onSubmit(toSend)
-                        text = ""
+                        field = TextFieldValue("")
                     }
                 },
                 enabled = text.isNotBlank()
