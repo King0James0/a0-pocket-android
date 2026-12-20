@@ -14,6 +14,8 @@ import io.github.king0james0.a0pocket.api.models.PocketHistory
 import io.github.king0james0.a0pocket.api.models.PocketInboxPage
 import io.github.king0james0.a0pocket.api.models.PocketPaired
 import io.github.king0james0.a0pocket.api.models.PocketPaused
+import io.github.king0james0.a0pocket.api.models.PocketProjectOne
+import io.github.king0james0.a0pocket.api.models.PocketProjects
 import io.github.king0james0.a0pocket.api.models.PocketSent
 import io.github.king0james0.a0pocket.api.models.PocketSession
 import io.github.king0james0.a0pocket.api.models.PocketStopped
@@ -56,11 +58,12 @@ class ContractParityTest {
         "inbox_mark_read" to PocketChanged.serializer(), "inbox_delete" to PocketDeleted.serializer(),
         "chat_info" to PocketChatInfo.serializer(), "chat_update" to PocketChatInfo.serializer(),
         "chat_compact" to PocketCompacted.serializer(),
+        "projects_list" to PocketProjects.serializer(), "project_create" to PocketProjectOne.serializer(),
     )
     /** Routes whose answer is a file, not JSON. */
     private val files = setOf("attachment_get", "files_get")
-    /** Fields only some answers carry (CONTRACT: `task_get` adds the first three; only `chats_list` the last two). */
-    private val sometimes = setOf("prompt", "system_prompt", "last_result", "pinned", "archived")
+    /** Fields only some answers carry (CONTRACT: `task_get` adds the first three; only `chats_list` the last three). */
+    private val sometimes = setOf("prompt", "system_prompt", "last_result", "pinned", "archived", "project")
     private val heading = Regex("^### `(GET|POST) ([a-z_]+)`", RegexOption.MULTILINE)
     private val json = Json { ignoreUnknownKeys = true }
 

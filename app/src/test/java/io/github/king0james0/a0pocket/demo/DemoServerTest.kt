@@ -44,7 +44,7 @@ class DemoServerTest {
 
     @Test
     fun everyScreensRoutesAnswerWithTheContractsShapes() = runBlocking {
-        assertEquals("1.1", demo.health().contract)
+        assertEquals("1.2", demo.health().contract)
         assertEquals("Demo phone", demo.session().name)
         val chats = demo.chatsList().chats
         assertEquals(3, chats.size)
@@ -64,6 +64,22 @@ class DemoServerTest {
         assertEquals(1, demo.inboxMarkRead(all = true).changed)
         assertEquals(2, demo.inboxDelete(all = true).deleted)
         assertEquals("ph-demo00000000000", demo.unpair().deviceId)
+        assertTrue(passed.isEmpty())
+    }
+
+    @Test
+    fun theDemoHasOneProjectFolderAndMakesProjectsAndChatsInThem() = runBlocking {    // B5a
+        val garden = demo.chatsList().chats.filter { it.project?.name == "garden" }.map { it.name }.toSet()
+        assertEquals(setOf("Garden report", "Tomato watering"), garden)
+        assertEquals(listOf("garden"), demo.projectsList().projects.map { it.name })
+        val made = demo.projectCreate("Garden", "a second", "#3a86ff").project
+        assertEquals("garden_2", made.name)                                   // the first is not changed
+        val chat = demo.chatCreate("garden_2").chat.id
+        assertEquals("garden_2", demo.chatsList().chats.single { it.id == chat }.project?.name)
+        val refused = runCatching { demo.chatCreate("nope") }.exceptionOrNull() as PocketApiException
+        assertEquals("project_not_found", refused.code)
+        val bad = runCatching { demo.projectCreate("x", "", "blue") }.exceptionOrNull() as PocketApiException
+        assertEquals("bad_request", bad.code)
         assertTrue(passed.isEmpty())
     }
 

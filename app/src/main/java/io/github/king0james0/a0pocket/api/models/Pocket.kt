@@ -116,7 +116,22 @@ data class PocketChat(
     @SerialName("made_by_phone") val madeByPhone: Boolean = false,
     val pinned: Boolean = false,                   // (1.1) chats_list only
     val archived: Boolean = false,                 // (1.1) chats_list only
+    val project: PocketChatProject? = null,        // (1.2) chats_list only; null = in no project
 )
+
+/** (1.2) A chat's Agent Zero project as the web page shows it. */
+@Serializable
+data class PocketChatProject(val name: String, val title: String = "", val color: String = "")
+
+/** (1.2) One of Agent Zero's projects (`projects_list`, `project_create`). */
+@Serializable
+data class PocketProject(val name: String, val title: String = "", val description: String = "", val color: String = "")
+
+@Serializable
+data class PocketProjects(val ok: Boolean, val projects: List<PocketProject>)
+
+@Serializable
+data class PocketProjectOne(val ok: Boolean, val project: PocketProject)
 
 @Serializable
 data class PocketProfile(val name: String, val label: String = "")

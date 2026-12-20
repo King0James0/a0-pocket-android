@@ -93,6 +93,8 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
     val activeContextId by ConfigManager.activeChatContextFlow.collectAsStateWithLifecycle()
     val openId = if (currentRoute == ROUTE_CHAT) activeContextId else ""          // N4: the chat on the screen
     val contexts = remember(chats, seen, openId) { ChatsHub.drawerRows(chats, seen, openId) }
+    val projects by ChatsHub.projects.collectAsStateWithLifecycle()                    // B5a: the folders
+    val foldersOff by ChatsHub.foldersOff.collectAsStateWithLifecycle()
     val openView = remember(activeContextId) { ChatsHub.store.view(activeContextId.ifBlank { "-" }) }
     val view by openView.collectAsStateWithLifecycle()
     val streaming = view.running
@@ -205,6 +207,10 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                             onRefresh = { scope.launch { ChatsHub.refresh() } },
                             onOpenArchived = { navigate(ROUTE_ARCHIVED) },
                             onArchive = archiveChat,
+                            projects = projects,
+                            foldersOff = foldersOff,
+                            onNewChatIn = { name -> scope.launch { ChatsHub.newChatIn(name)?.let(openChat) } },
+                            onNewProject = { t, d, c -> ChatsHub.createProject(t, d, c).exceptionOrNull()?.let { it.message ?: "It did not work." } },
                         )
                     }
                     composable(ROUTE_ARCHIVED) {                    // U3: the archived chats

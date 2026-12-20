@@ -3,6 +3,7 @@ package io.github.king0james0.a0pocket.chats
 import io.github.king0james0.a0pocket.api.PocketApiException
 import io.github.king0james0.a0pocket.api.models.ChatContext
 import io.github.king0james0.a0pocket.api.models.PocketChatInfo
+import io.github.king0james0.a0pocket.api.models.PocketProject
 import java.text.NumberFormat
 
 /** The words and numbers of the open chat's gauge and menu (plan U1, U2). No Android here: unit tests read it. */
@@ -70,6 +71,31 @@ object MenuText {
         running -> Mark.WORKING
         open || seen == null -> Mark.NONE
         else -> if (version != seen) Mark.NEW else Mark.NONE
+    }
+
+    /** B5a: one project folder of the Chats tab: the project and its chats, in [listed]'s order. */
+    data class Folder(val project: PocketProject, val chats: List<ChatContext>)
+
+    /**
+     * B5a: the Chats tab with folders. Every Agent Zero project is a folder (by title, also an empty one, so a new
+     * project shows), holding its chats in [listed]'s order. A chat in no project, or in a project the list does not
+     * hold, stays in the plain list (the second part).
+     */
+    fun folders(rows: List<ChatContext>, projects: List<PocketProject>): Pair<List<Folder>, List<ChatContext>> {
+        val shown = listed(rows)
+        val names = projects.map { it.name }.toSet()
+        val folders = projects.sortedBy { it.title.ifBlank { it.name }.lowercase() }
+            .map { p -> Folder(p, shown.filter { it.project?.name == p.name }) }
+        return folders to shown.filter { it.project?.name !in names }
+    }
+
+    /** B5a: a project's colour, `#rrggbb` or Agent Zero's `#rrggbbaa`, as ARGB; null for none or anything else. */
+    fun color(hex: String): Long? {
+        val h = hex.removePrefix("#")
+        if (!hex.startsWith("#") || (h.length != 6 && h.length != 8) || !h.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) return null
+        val rgb = h.substring(0, 6).toLong(16)
+        val alpha = if (h.length == 8) h.substring(6).toLong(16) else 0xFF
+        return (alpha shl 24) or rgb
     }
 
     /** U3: the Archived list, newest first. */

@@ -76,6 +76,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.king0james0.a0pocket.api.models.ChatContext
+import io.github.king0james0.a0pocket.api.models.PocketProject
+import androidx.compose.material.icons.outlined.CreateNewFolder
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.notifications.BellAction
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
@@ -390,18 +392,30 @@ fun ChatHistoryScreen(
     onOpenArchived: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     onArchive: (String, Boolean) -> Unit = { _, _ -> },     // N3: (chat id, archived)
+    projects: List<PocketProject>? = null,                  // B5a: the folders; null = the plain list
+    foldersOff: String? = null,                             // B5a: the server's sentence when its folder view is off
+    onNewChatIn: (String) -> Unit = {},                     // B5a: a new chat in this project
+    onNewProject: suspend (String, String, String) -> String? = { _, _, _ -> null },
 ) {
     LaunchedEffect(Unit) { onRefresh() }
 
-    val sorted = if (archivedView) MenuText.archived(contexts) else MenuText.listed(contexts)
+    val grouped = if (archivedView || projects == null) null else MenuText.folders(contexts, projects)
+    val sorted = if (archivedView) MenuText.archived(contexts) else grouped?.second ?: MenuText.listed(contexts)
     val archivedCount = contexts.count { it.archived }
     var shown by remember { mutableStateOf("" to Side.NONE) }          // N3: the one row whose button shows
+    var folded by remember { mutableStateOf(emptySet<String>()) }      // B5a: the folders the user folded
+    var making by remember { mutableStateOf(false) }
+
+    if (making) NewProjectDialog(onDismiss = { making = false }, make = onNewProject)
 
     A0PocketScaffold(
         title = if (archivedView) "Archived" else "Chats",
         onMenu = if (archivedView) null else onMenu,
         onBack = if (archivedView) onBack else null,
         actions = {
+            if (grouped != null) IconButton(onClick = { making = true }) {
+                Icon(Icons.Outlined.CreateNewFolder, contentDescription = "New project", tint = A0PocketColors.Primary)
+            }
             if (!archivedView) IconButton(onClick = onNewChat) {
                 Icon(
                     imageVector = Icons.Outlined.Add,
@@ -428,18 +442,32 @@ fun ChatHistoryScreen(
                     )
                 }
         ) {
-            items(sorted, key = { it.id }) { ctx ->
-                ContextRow(
-                    context = ctx,
-                    isActive = ctx.id == activeContextId,
-                    side = if (shown.first == ctx.id) shown.second else Side.NONE,
-                    anySide = shown.second != Side.NONE,
-                    onSide = { shown = ctx.id to it },
-                    onSelect = { onSelect(ctx.id) },
-                    onArchive = { onArchive(ctx.id, !ctx.archived) },
-                    onDelete = { onDelete(ctx.id) }
-                )
+            @Composable
+            fun Chat(ctx: ChatContext, start: androidx.compose.ui.unit.Dp) = ContextRow(
+                context = ctx,
+                isActive = ctx.id == activeContextId,
+                side = if (shown.first == ctx.id) shown.second else Side.NONE,
+                anySide = shown.second != Side.NONE,
+                onSide = { shown = ctx.id to it },
+                onSelect = { onSelect(ctx.id) },
+                onArchive = { onArchive(ctx.id, !ctx.archived) },
+                onDelete = { onDelete(ctx.id) },
+                start = start,
+            )
+            if (!archivedView && foldersOff != null) item(key = "folders_off") {
+                Text(foldersOff, color = A0PocketColors.TextSecondary, fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
             }
+            grouped?.first?.forEach { folder ->
+                val name = folder.project.name
+                item(key = "folder:$name") {
+                    FolderRow(folder, open = name !in folded,
+                        onToggle = { folded = if (name in folded) folded - name else folded + name },
+                        onNewChat = { onNewChatIn(name) })
+                }
+                if (name !in folded) items(folder.chats, key = { it.id }) { ctx -> Chat(ctx, 44.dp) }
+            }
+            items(sorted, key = { it.id }) { ctx -> Chat(ctx, 16.dp) }
             if (!archivedView && archivedCount > 0) item(key = "archived") {
                 ArchivedRow(archivedCount, onClick = onOpenArchived, start = 16.dp)
             }
@@ -461,13 +489,14 @@ private fun ContextRow(
     onSide: (Side) -> Unit,
     onSelect: () -> Unit,
     onArchive: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
+    start: androidx.compose.ui.unit.Dp = 16.dp,             // B5a: a chat inside a project folder is indented
 ) {
     SwipeRow(
         context = context,
         background = if (isActive) A0PocketColors.SurfaceVariant else A0PocketColors.Surface,
         side = side, anySide = anySide, onSide = onSide, onSelect = onSelect, onArchive = onArchive, onDelete = null,
-        padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        padding = PaddingValues(start = start, end = 16.dp, top = 12.dp, bottom = 12.dp),
     ) {
         PinMark(context.pinned)
         Column(modifier = Modifier.weight(1f)) {

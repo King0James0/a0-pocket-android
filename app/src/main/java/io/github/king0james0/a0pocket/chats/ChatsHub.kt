@@ -9,6 +9,7 @@ import io.github.king0james0.a0pocket.api.models.ChatContext
 import io.github.king0james0.a0pocket.api.models.PocketChat
 import io.github.king0james0.a0pocket.api.models.PocketChatInfo
 import io.github.king0james0.a0pocket.api.models.PocketCompacted
+import io.github.king0james0.a0pocket.api.models.PocketProject
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.live.PocketServer
@@ -59,13 +60,49 @@ object ChatsHub {
                 _chats.value = it; _error.value = null
             }
             .onFailure { _error.value = it.message }
+        refreshProjects()
     }
 
     /** The old drawer's rows (ui/chat/ChatDrawer.kt) from the new list; [openId] is the chat on the screen, if any. */
     fun drawerRows(chats: List<PocketChat>, seen: Map<String, Int> = emptyMap(), openId: String = ""): List<ChatContext> = chats.map {
         ChatContext(id = it.id, displayName = it.name.ifBlank { "New chat" }, lastMessageAtMs = millis(it.lastMessage),
             pinned = it.pinned, archived = it.archived,
-            mark = MenuText.mark(it.running, it.paused, it.logVersion, seen[it.id], open = it.id == openId))
+            mark = MenuText.mark(it.running, it.paused, it.logVersion, seen[it.id], open = it.id == openId),
+            project = it.project)
+    }
+
+    private val _projects = MutableStateFlow<List<PocketProject>?>(null)
+    /** B5a: Agent Zero's projects for the folders, or null when there are no folders (see [foldersOff]). */
+    val projects: StateFlow<List<PocketProject>?> = _projects
+    private val _foldersOff = MutableStateFlow<String?>(null)
+    /** B5a: the server's sentence when its folder view (`_sidebar_folders`) is off; the list is then plain. */
+    val foldersOff: StateFlow<String?> = _foldersOff
+
+    /**
+     * An older plugin has no `projects_list`: no folders and no sentence, the plain list as before. A lost network
+     * (status 0) keeps the folders it had, as the chat list keeps its rows.
+     */
+    private suspend fun refreshProjects() {
+        runCatching { api().projectsList().projects }
+            .onSuccess { _projects.value = it; _foldersOff.value = null }
+            .onFailure {
+                val e = it as? PocketApiException
+                if (e?.status == 0) return@onFailure
+                _projects.value = null
+                _foldersOff.value = e?.takeIf { x -> x.code == "feature_unavailable" }?.message
+            }
+    }
+
+    /** B5a: a new Agent Zero project (its title, description and colour); the error is the server's sentence. */
+    suspend fun createProject(title: String, description: String, color: String): Result<PocketProject> =
+        runCatching { api().projectCreate(title, description, color).project }.onSuccess { refresh() }
+
+    /** B5a: "New chat" in a folder: the chat is made at once in that project, as Agent Zero's web page does. */
+    suspend fun newChatIn(project: String): String? = try {
+        api().chatCreate(project).chat.id.also { refresh() }
+    } catch (e: PocketApiException) {
+        _error.value = e.message
+        null
     }
 
     /**

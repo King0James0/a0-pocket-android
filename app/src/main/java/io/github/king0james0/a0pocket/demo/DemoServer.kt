@@ -54,6 +54,7 @@ object DemoServer {
         var running = false
         var paused = false
         var last = created
+        var project: String? = null
     }
 
     private val lock = Any()
@@ -61,6 +62,7 @@ object DemoServer {
     private val chats = mutableListOf<Chat>()
     private val tasks = mutableListOf<JsonObject>()
     private val inbox = mutableListOf<JsonObject>()
+    private val projects = mutableListOf<JsonObject>()          // B5a: Agent Zero's projects, made up
     private var nextRow = 1L
     private var listener: LiveSocket.Listener? = null
     private var subscribed: String? = null
@@ -68,10 +70,12 @@ object DemoServer {
     private fun now() = OffsetDateTime.now(ZoneId.systemDefault()).toString()
     private fun seconds() = System.currentTimeMillis() / 1000.0
 
-    /** A fresh demo world: three chats, three tasks, two rows in the what-is-new list. */
+    /** A fresh demo world: one project folder, three chats (two in the folder), three tasks, two what-is-new rows. */
     fun reset() = synchronized(lock) {
-        chats.clear(); tasks.clear(); inbox.clear(); nextRow = 1
+        chats.clear(); tasks.clear(); inbox.clear(); projects.clear(); nextRow = 1
+        projects += project("garden", "Garden", "Beds, pots and watering", "#06d6a0")
         chat("Garden report").also {                                    // B4: the files a reply can name
+            it.project = "garden"
             add(it, "user", "Write a short garden report with a photo.")
             add(it, "assistant", "The report: [garden-report.pdf](file://$FILES/garden-report.pdf)\n\n" +
                 "![The tomato plant](img://$FILES/tomato.png)\n\nMy notes are in $FILES/notes.txt. Last year's log at " +
@@ -83,6 +87,7 @@ object DemoServer {
             add(it, "assistant", "The lake loop is 6 km and flat. Start before 10 to miss the heat. Bring water: there is no cafe on the way.")
         }
         chat("Tomato watering").also {
+            it.project = "garden"
             add(it, "user", "How often should I water tomatoes in pots?")
             add(it, "assistant", "Every morning in hot weather, every second day when it is cool. Water the soil, not the leaves.")
         }
@@ -108,6 +113,35 @@ object DemoServer {
     }
 
     private fun chat(name: String): Chat = Chat("demo" + UUID.randomUUID().toString().take(8), name, now()).also { chats.add(0, it) }
+
+    private fun project(name: String, title: String, description: String, color: String) = buildJsonObject {
+        put("name", name); put("title", title); put("description", description); put("color", color)
+    }
+
+    private fun projectOf(name: String?) = projects.firstOrNull { it["name"]?.jsonPrimitive?.content == name }
+
+    /** B5a: projects_list and project_create, as the plugin answers them (the name from the title, `_2` when taken). */
+    private fun projectRoute(name: String, b: JsonObject): Pair<Int, JsonObject> = when (name) {
+        "projects_list" -> ok { put("projects", JsonArray(projects.sortedBy { it["name"]!!.jsonPrimitive.content })) }
+        "project_create" -> {
+            val title = b["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+            val color = b["color"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (title.isEmpty() || title.length > 200) refuse(400, "bad_request", "title must be text of 1 to 200 characters.")
+            else if (color.isNotEmpty() && !Regex("#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?").matches(color))
+                refuse(400, "bad_request", "color must be empty or a colour such as #3a86ff.")
+            else {
+                val base = title.lowercase().replace(Regex("[^a-z0-9\\s-]"), "_").replace(Regex("\\s+"), "_")
+                    .replace(Regex("_{2,}"), "_").trim('-').trim('_').ifEmpty { "project" }
+                var n = 2
+                var free = base
+                while (projectOf(free) != null) free = "${base}_${n++}"
+                val p = project(free, title, b["description"]?.jsonPrimitive?.contentOrNull.orEmpty(), color)
+                projects += p
+                ok { put("project", p) }
+            }
+        }
+        else -> noRoute(name)
+    }
 
     private fun add(c: Chat, role: String, text: String, final: Boolean = true): JsonObject {
         val m = buildJsonObject {
@@ -191,6 +225,7 @@ object DemoServer {
         put("id", c.id); put("name", c.name); put("created_at", c.created); put("last_message", c.last)
         put("running", c.running); put("paused", c.paused); put("log_guid", c.guid); put("log_version", c.version)
         put("made_by_phone", true); put("pinned", c.pinned); put("archived", c.archived)
+        put("project", projectOf(c.project)?.let { p -> JsonObject(p - "description") } ?: JsonNull)
     }
 
     // (1.1) the chat menu: made-up profiles and presets; the token count grows with the chat's text
@@ -259,6 +294,7 @@ object DemoServer {
         name.startsWith("chat") || name.startsWith("attachment") || name == "files_get" -> chatRoute(name, q, b)
         name.startsWith("task") -> taskRoute(name, q, b)
         name.startsWith("inbox") -> inboxRoute(name, q, b)
+        name.startsWith("project") -> projectRoute(name, b)
         name == "health" -> ok { put("name", "a0 pocket plugin"); put("version", "demo"); put("contract", PocketApi.CONTRACT) }
         name == "session" -> ok {
             put("device_id", DEVICE); put("name", "Demo phone"); put("plugin", "demo")
@@ -273,7 +309,10 @@ object DemoServer {
         fun s(k: String) = b[k]?.jsonPrimitive?.contentOrNull
         return when (name) {
             "chats_list" -> ok { put("chats", JsonArray(chats.map(::chatJson))) }
-            "chat_create" -> ok { put("chat", chatJson(chat(""))) }
+            "chat_create" -> s("project").let { p ->
+                if (p != null && projectOf(p) == null) refuse(404, "project_not_found", "This project does not exist on the server.")
+                else ok { put("chat", chatJson(chat("").also { it.project = p })) }
+            }
             "chat_delete" -> chatOf(s("context_id"))?.let { c -> chats.remove(c); ok { put("context_id", c.id) } } ?: noChat
             "chat_history" -> chatOf(q("context_id"))?.let { c ->
                 val limit = q("limit")?.toIntOrNull()?.coerceIn(1, 200) ?: 50

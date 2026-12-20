@@ -13,6 +13,8 @@ import io.github.king0james0.a0pocket.api.models.PocketHistory
 import io.github.king0james0.a0pocket.api.models.PocketInboxPage
 import io.github.king0james0.a0pocket.api.models.PocketPaired
 import io.github.king0james0.a0pocket.api.models.PocketPaused
+import io.github.king0james0.a0pocket.api.models.PocketProjectOne
+import io.github.king0james0.a0pocket.api.models.PocketProjects
 import io.github.king0james0.a0pocket.api.models.PocketSchedule
 import io.github.king0james0.a0pocket.api.models.PocketSent
 import io.github.king0james0.a0pocket.api.models.PocketSession
@@ -61,7 +63,7 @@ class PocketApi(
     private val http: OkHttpClient = OkHttpClient(),
 ) {
     companion object {
-        const val CONTRACT = "1.1"
+        const val CONTRACT = "1.2"
         const val PREFIX = "/api/plugins/a0_pocket/v1/"
         const val MAX_UPLOAD = 500L * 1024 * 1024        // the plugin's attachment_upload limit since 0.1.1
         val json = Json { ignoreUnknownKeys = true }
@@ -83,7 +85,16 @@ class PocketApi(
 
     suspend fun chatsList() = get("chats_list", PocketChats.serializer())
 
-    suspend fun chatCreate() = post("chat_create", JsonObject(emptyMap()), PocketChatOne.serializer())
+    /** (1.2) With [project], the chat starts in that Agent Zero project. */
+    suspend fun chatCreate(project: String? = null) = post("chat_create",
+        buildJsonObject { if (project != null) put("project", project) }, PocketChatOne.serializer())
+
+    /** (1.2) Agent Zero's projects; `409 feature_unavailable` when its folder view (`_sidebar_folders`) is off. */
+    suspend fun projectsList() = get("projects_list", PocketProjects.serializer())
+
+    suspend fun projectCreate(title: String, description: String, color: String) = post("project_create",
+        buildJsonObject { put("title", title); put("description", description); put("color", color) },
+        PocketProjectOne.serializer())
 
     suspend fun chatDelete(contextId: String) =
         post("chat_delete", buildJsonObject { put("context_id", contextId) }, PocketChatId.serializer())
