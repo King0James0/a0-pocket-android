@@ -74,7 +74,7 @@ Known gaps, each with the bar that closes it. Newest first.
   down-arrow button shows above the composer, at the center. One press scrolls to the last row, and the
   button then hides. At the last row the button does not show. It has a content description for
   TalkBack. This is checked once on the emulator with a chat longer than two screens.
-- **A voice recording records silence when the app is minimized or the screen locks.** Tests on a real
+- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 5, commit 266129a (checked on the rig emulator; a real-phone check is still to do)** **A voice recording records silence when the app is minimized or the screen locks.** Tests on a real
   phone, 2026-12-07: the file keeps growing, but after the minimize the sound drops to about -87 dB
   (the room is about -55 dB), or to pure silence. The cause: `VoiceRecorder` (`chat/VoiceRecorder.kt`)
   runs `MediaRecorder` from the screen only. The app has no foreground service and no
