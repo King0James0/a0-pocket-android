@@ -1,3 +1,5 @@
+import java.net.URI
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Properties
@@ -32,6 +34,24 @@ val releaseKeyProblem: String? = when {
     else -> null
 }
 
+// Python for A0 Lite: python.org's official Android packages, pinned by version AND SHA-256 (python.org's
+// release-file list publishes both). The build downloads each package once into the Gradle user home and checks
+// its SHA-256 on every build: any other value fails the build. python.org ships 64-bit only.
+val pythonVersion = "3.14.11"
+val pythonPackages = mapOf(
+    "arm64-v8a" to ("aarch64-linux-android" to "7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4"),
+    "x86_64" to ("x86_64-linux-android" to "01b813a6500a0408a5294883dec293ccd8aff1c8a906e4701aa097176c4b0cd0"),
+)
+val pythonUnpacked = layout.buildDirectory.dir("python").get().asFile
+fun pythonTarball(triplet: String) = File(gradle.gradleUserHomeDir, "a0pocket-python/python-$pythonVersion-$triplet.tar.gz")
+fun sha256(file: File): String = MessageDigest.getInstance("SHA-256").let { digest ->
+    file.inputStream().use { input ->
+        val buffer = ByteArray(1 shl 16)
+        while (true) { val n = input.read(buffer); if (n < 0) break; digest.update(buffer, 0, n) }
+    }
+    digest.digest().joinToString("") { "%02x".format(it) }
+}
+
 android {
     namespace = "io.github.king0james0.a0pocket"
     compileSdk = 36
@@ -60,6 +80,17 @@ android {
 
         buildConfigField("String", "GIT_SHA", "\"$gitSha\"")
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
+
+        externalNativeBuild.cmake {
+            abiFilters += pythonPackages.keys             // the other libraries keep their 32-bit builds; Python has none
+            arguments += listOf("-DPYTHON_ROOT=${pythonUnpacked.invariantSeparatorsPath}", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+        }
+    }
+
+    ndkVersion = "27.3.13750724"                          // the NDK python.org builds the packages with (android-env.sh)
+    externalNativeBuild.cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.22.1"
     }
 
     signingConfigs {
@@ -95,6 +126,10 @@ android {
         compose = true
         buildConfig = true
     }
+
+    // AGP's default list without "<dir>_*": that entry drops every asset folder whose name starts with "_", and
+    // Python's library has such folders (compression/_common, zipfile/_path, _pyrepl, __phello__)
+    androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
 }
 
 kotlin {
@@ -111,7 +146,72 @@ val checkReleaseKey by tasks.registering {
     val problem = releaseKeyProblem
     doLast { if (problem != null) throw GradleException("Release signing: $problem") }
 }
-tasks.configureEach { if (name == "preReleaseBuild") dependsOn(checkReleaseKey) }
+val offline = gradle.startParameter.isOffline
+val fetchPython by tasks.registering {
+    doLast {
+        for ((triplet, pinned) in pythonPackages.values) {
+            val file = pythonTarball(triplet)
+            if (!file.isFile) {
+                if (offline) throw GradleException("Python: ${file.name} is not downloaded yet. Run one build without --offline.")
+                val part = File(file.path + ".part").apply { parentFile.mkdirs() }
+                URI("https://www.python.org/ftp/python/$pythonVersion/${file.name}").toURL().openStream()
+                    .use { input -> part.outputStream().use { input.copyTo(it) } }
+                val got = sha256(part)
+                if (got != pinned) { part.delete(); throw GradleException("Python: python.org sent ${file.name} with SHA-256 $got, not the pinned $pinned.") }
+                part.renameTo(file)
+            }
+            val got = sha256(file)
+            if (got != pinned) throw GradleException("Python: $file has SHA-256 $got, not the pinned $pinned. Delete the file and build again.")
+        }
+    }
+}
+val unpackPython by tasks.registering(Sync::class) {
+    dependsOn(fetchPython)
+    for ((abi, pkg) in pythonPackages) into(abi) {
+        from(tarTree(pythonTarball(pkg.first))) {
+            include("prefix/include/**", "prefix/lib/libpython3.14.so", "prefix/lib/lib*_python.so", "prefix/lib/python3.14/**")
+        }
+    }
+    into(pythonUnpacked)
+}
+
+// What an app does not use stays out of the APK: the test suite and its modules, IDLE, Tk, ensurepip, pydoc's
+// topics, and the build-time config folder. The rest of the library is the same for both ABIs except the files
+// in pythonPerAbi, which go into python-abi/<abi>/; PythonRuntime puts the phone's own ABI over python/.
+val pythonLeftOut = listOf("test/**", "idlelib/**", "tkinter/**", "turtledemo/**", "ensurepip/**", "pydoc_data/**",
+    "config-3.14-*/**", "build-details.json", "lib-dynload/_test*", "lib-dynload/_ctypes_test*", "lib-dynload/xx*",
+    "lib-dynload/_xxtestfuzz*", "**/__pycache__/**")
+val pythonPerAbi = listOf("lib-dynload/**", "_sysconfigdata_*", "_sysconfig_vars_*")
+abstract class PythonSync : Sync() {
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+}
+androidComponents.onVariants { variant ->
+    val variantName = variant.name.replaceFirstChar(Char::uppercase)
+    variant.sources.assets!!.addGeneratedSourceDirectory(tasks.register<PythonSync>("python${variantName}Assets") {
+        dependsOn(unpackPython)
+        into("python/lib/python3.14") {
+            from(File(pythonUnpacked, "arm64-v8a/prefix/lib/python3.14")) { exclude(pythonLeftOut + pythonPerAbi) }
+        }
+        for (abi in pythonPackages.keys) into("python-abi/$abi/lib/python3.14") {
+            from(File(pythonUnpacked, "$abi/prefix/lib/python3.14")) { include(pythonPerAbi); exclude(pythonLeftOut) }
+        }
+        // the APK packer unzips a file whose name ends in .gz; python.org's library has none today
+        eachFile { if (this.name.endsWith(".gz")) throw GradleException("Python: ${this.path} ends in .gz, which the APK packer changes") }
+        into(outputDir)
+    }, PythonSync::outputDir)
+    variant.sources.jniLibs!!.addGeneratedSourceDirectory(tasks.register<PythonSync>("python${variantName}JniLibs") {
+        dependsOn(unpackPython)
+        for (abi in pythonPackages.keys) into(abi) {
+            from(File(pythonUnpacked, "$abi/prefix/lib")) { include("libpython3.14.so", "lib*_python.so") }
+        }
+        into(outputDir)
+    }, PythonSync::outputDir)
+}
+
+tasks.configureEach {
+    if (name == "preReleaseBuild") dependsOn(checkReleaseKey)
+    if (name.startsWith("configureCMake") || name.startsWith("buildCMake")) dependsOn(unpackPython)
+}
 
 dependencies {
     testImplementation(libs.junit)

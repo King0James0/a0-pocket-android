@@ -1,0 +1,8 @@
+{
+  "uniqueId": "org.python:python-android",
+  "artifactVersion": "3.14.11",
+  "name": "Python",
+  "description": "python.org's official Python for Android (the arm64-v8a and x86_64 packages), which runs A0 Lite",
+  "website": "https://www.python.org/downloads/release/python-31411/",
+  "licenses": ["Python-PSF-2.0", "Python-incorporated"]
+}

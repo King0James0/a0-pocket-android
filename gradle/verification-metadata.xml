@@ -58,6 +58,9 @@
          <artifact name="termlib-0.1.0.module">
             <sha256 value="46ca5261a5d623c8c26f25b31cd843be4df17e7dddfe194d92d6cf54a06aa6ac" origin="Maven Central termlib-0.1.0.module.sha256"/>
          </artifact>
+         <artifact name="termlib-0.1.0.pom">
+            <sha256 value="77636b91224e43f5ad0c0f18eeecdfd3617dad01870c5ba0ef3ba44d1192c709" origin="Maven Central termlib-0.1.0.pom.sha256"/>
+         </artifact>
       </component>
       <component group="junit" name="junit" version="4.13.2">
          <artifact name="junit-4.13.2.jar">
