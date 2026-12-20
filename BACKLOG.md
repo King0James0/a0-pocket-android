@@ -2,6 +2,22 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
+- **The app cannot run an agent on the phone itself; it needs an Agent Zero server (future feature).**
+  James, 2026-12-17: he wants the app to run the A0 Lite harness (`agent0ai/a0lite`) on the phone and
+  point it at a model from anywhere. Read on 2026-12-17: A0 Lite 0.10.0 has the MIT licence, needs Python
+  3.12 or newer, uses only the Python standard library, has one tool (the terminal), and its
+  `config.json` lists chat-completions providers and a "Custom provider" that takes the user's own URL.
+  The app today has no Python runtime and talks only to the A0 Pocket plugin. Not yet decided (the
+  pre-flight answers these): how Python and A0 Lite get onto the phone (inside the APK, or fetched with a
+  checksum), which shell the terminal tool gets on Android, and how an A0 Lite chat shows in the app (the
+  terminal screen or chat bubbles). Bar: (1) With no server paired, the user picks "On this phone", then
+  picks a provider or enters a URL and a key, and a chat gets a reply through that endpoint. (2) The key
+  is kept as the server key is kept, and is never in a log. (3) A remote endpoint is HTTPS only, as a
+  server is. (4) The agent runs a command and shows its output. (5) A0 Lite's licence is in the
+  third-party notice, and a part that is downloaded fails closed when its checksum does not match.
+  Checked once on the emulator with no server, against a throwaway chat-completions endpoint: a question
+  gets a reply, and "list the files here" runs and shows a listing.
+
 - **The terminal cannot select or copy text, and it is a plain text view, not a real terminal.** James,
   2026-12-13: in the terminal he cannot highlight and copy any text; he wants a better, richer terminal.
   Cause, found in the code (2026-12-13): `ConnectedView` (`ui/terminal/TerminalScreen.kt`) shows the
@@ -27,12 +43,12 @@ Known gaps, each with the bar that closes it. Newest first.
   download, a picture, or the file browser (`webui/js/messages.js`: `convertFilePaths`,
   `convertImgFilePaths`, `convertPathsToLinks`; `openFileLink` in `file-browser-store.js`). A0 Pocket does
   not: `ReplyText` (`ui/chats/ReplyText.kt`) opens only `http://` and `https://` links, by design, so a
-  `file://` link does nothing; an `img://` picture does not load; a bare path is not a link. Also, the
-  plugin's `resolve_attachment` (`helpers/chats.py`) serves only files in the chat's own attachment
-  folder, so the app has no way to get a file from Agent Zero's work folder. (Found in the code, 2026-12-10;
-  not yet checked on a phone with a known reply.) Bar: (1) a new keyed plugin route serves one file by its
-  Agent Zero path, with the same limits as the web UI's own download (no path outside what the web UI
-  allows), and a door test refuses `..` and a path outside those limits. (2) In a reply, a `file://` link
+  `file://` link does nothing; an `img://` picture does not load; a bare path is not a link. The plugin
+  already has the route (checked 2026-12-17): `GET files_get` (`CONTRACT.md`) serves a file under Agent
+  Zero's work folder, its projects folder and the plugin's attachment folder, and refuses any other path
+  with `403 path_forbidden`. The app does not call it; only the demo server names it. (Found in the code,
+  2026-12-10; not yet checked on a phone with a known reply.) Bar: (1) the app gets a linked file through
+  `files_get`, and a path that the route refuses shows a short message that says so. (2) In a reply, a `file://` link
   and a bare file path show as a file row (name, size); a tap downloads it with progress and opens it with
   the phone's own app for that file type, as `FileChip` does. (3) An `img://` picture shows in the bubble
   and opens full screen, as `Picture` does. (4) A web link still opens in the browser; any other link
@@ -71,16 +87,16 @@ Known gaps, each with the bar that closes it. Newest first.
   with one recording: 5 minutes minimized, then 10 minutes with the screen locked, then Stop from the
   notification (measured: the sound level in every minute stays near the room level, not -87 dB or
   silence, and the file length matches the time recorded).
-- **The chat screens have no "What is new" bell.** Tasks, Terminal and Settings show it in their top bars;
-  the chat screen, the New chat screen and the Chats list do not (seen on the emulator). A chat's
-  reply rows are the rows a user most likely wants from there. Bar: those three screens show the same bell,
-  and the walk opens the list from a chat.
-- **Agent Zero's markdown shows as raw text in the chat bubbles.** Its greeting shows `**Hello!**` with the
-  stars (seen on the emulator), because `MessageBubble` draws the text as plain `Text`
-  (`ui/chats/Bubbles.kt`) and the app has no markdown renderer. Bar: a reply with bold, italics, a list,
-  inline code, a code block and a link shows each one formatted and with no markup characters, checked by a
-  JVM test of the text conversion and once on the emulator; the copy button still copies the reply's own text.
-- **"Forget this server" wraps to two lines at font scale 1.3** on the Settings screen (seen on the
-  emulator). It is readable and it works. Bar: the button text fits one line at font scale
-  1.3, or the two buttons stack.
+- **The walk does not open the "What is new" list from a chat.** The bell is on the chat screen, the New
+  chat screen and the Chats list since 0.2.0, but `WalkTest` opens the list from another screen, and its
+  comment still says the bell is "not on the chat screens". Bar: the walk opens the list from a chat, and
+  the comment is true.
+- **The Settings server buttons get new names.** James, 2026-12-17: "Forget this server" becomes
+  "Disconnect", and "Read again" becomes "Refresh". "Forget this server" also wraps to
+  two lines at font scale 1.3 (seen on the emulator, 2026-12-03); the shorter word must end that. What the
+  buttons do stays the same. Bar: the button, the box title ("Disconnect?") and its confirm button say
+  "Disconnect"; the other button says "Refresh"; the box text still says that the phone removes its key
+  and must pair again; `README.md`,
+  `BUILD_GATE.md` and `WalkTest` use the new words; both buttons fit one line at font scale 1.3 (checked
+  once on the emulator).
 
