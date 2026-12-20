@@ -68,7 +68,7 @@ Known gaps, each with the bar that closes it. Newest first.
   the chat in that project. Checked by a door test of the routes, and once on the emulator against a
   server with one project and two of its chats: the folder shows its title, both chats nest under it,
   and a new project and a chat made in it from the phone show the same way in the Agent Zero web UI.
-- **A chat has no "go to the bottom" button.** In a long chat, the user scrolls up to read, and then must
+- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **A chat has no "go to the bottom" button.** In a long chat, the user scrolls up to read, and then must
   swipe many times to get back to the newest message. `ChatThreadScreen` (`ui/chats/ChatThreadScreen.kt`)
   scrolls to the end only when a new row comes in. Bar: when the list is not at its last row, a round
   down-arrow button shows above the composer, at the center. One press scrolls to the last row, and the
@@ -87,11 +87,11 @@ Known gaps, each with the bar that closes it. Newest first.
   with one recording: 5 minutes minimized, then 10 minutes with the screen locked, then Stop from the
   notification (measured: the sound level in every minute stays near the room level, not -87 dB or
   silence, and the file length matches the time recorded).
-- **The walk does not open the "What is new" list from a chat.** The bell is on the chat screen, the New
+- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **The walk does not open the "What is new" list from a chat.** The bell is on the chat screen, the New
   chat screen and the Chats list since 0.2.0, but `WalkTest` opens the list from another screen, and its
   comment still says the bell is "not on the chat screens". Bar: the walk opens the list from a chat, and
   the comment is true.
-- **The Settings server buttons get new names.** James, 2026-12-17: "Forget this server" becomes
+- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **The Settings server buttons get new names.** James, 2026-12-17: "Forget this server" becomes
   "Disconnect", and "Read again" becomes "Refresh". "Forget this server" also wraps to
   two lines at font scale 1.3 (seen on the emulator, 2026-12-03); the shorter word must end that. What the
   buttons do stays the same. Bar: the button, the box title ("Disconnect?") and its confirm button say
