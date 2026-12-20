@@ -48,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import io.github.king0james0.a0pocket.chat.VoiceRecorder
+import io.github.king0james0.a0pocket.chat.VoiceNote
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.chats.Picked
 import io.github.king0james0.a0pocket.config.ConfigManager
@@ -75,8 +77,9 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     var text by rememberSaveable(key) { mutableStateOf(ConfigManager.getDraft(key)) }
     val files = remember(key) { mutableStateListOf<Picked>() }
     val scope = rememberCoroutineScope()
-    val recorder = remember { VoiceRecorder(context.applicationContext) }
-    var recording by remember { mutableStateOf(false) }
+    // B6: the recording runs in VoiceService, so it goes on with the app minimized or the screen locked
+    val recording = VoiceNote.now.collectAsState().value != null
+    val done = VoiceNote.done.collectAsState().value[key]
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         files += uris.map { picked(context, it) }                   // James 2026-12-04: more than one file at a time
@@ -84,12 +87,12 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia()) { uris ->
         files += uris.map { picked(context, it) }                   // N5: "Photos", the phone's photo picker
     }
-    fun stopVoice() {
-        recording = false
-        recorder.stop()?.let { (file, _) -> files += Picked(Uri.fromFile(file), file.name, "audio/mp4") }
+    LaunchedEffect(key, done) {                                       // a finished note joins its own chat's files
+        files += VoiceNote.take(key).map { Picked(Uri.fromFile(it), it.name, "audio/mp4") }
     }
-    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) recording = recorder.start(onFull = ::stopVoice) != null
+    // the notification permission is asked with the microphone: without it the Stop button shows nowhere
+    val mic = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
+        if (granted[Manifest.permission.RECORD_AUDIO] == true) VoiceNote.start(context, key)
     }
     // A video (James, 2026-12-04): the app's own recorder (CameraRecorder) writes it into the app's cache
     var filming by remember { mutableStateOf(false) }
@@ -155,7 +158,8 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
                 onFiles = { pick.launch("*/*") },
             )
             IconButton(onClick = {
-                if (!recording) mic.launch(Manifest.permission.RECORD_AUDIO) else stopVoice()
+                if (!recording) mic.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+                else VoiceNote.stop()
             }) {
                 Icon(if (recording) Icons.Outlined.Stop else Icons.Outlined.Mic,
                     contentDescription = if (recording) "Stop recording" else "Record a voice note",
