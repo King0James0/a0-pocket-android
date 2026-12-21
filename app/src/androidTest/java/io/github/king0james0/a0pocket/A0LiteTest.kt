@@ -18,6 +18,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -65,6 +67,17 @@ class A0LiteTest {
         assertEquals("the chat as bubbles", listOf("user", "command", "assistant"), shown.map { it.role })
         assertTrue("the command bubble has the listing", "marker-a0lite-l2.txt" in shown[1].content)
         assertTrue("the list shows the chat", LiteLink.chats().any { it.id == id && it.name == "list the files here" })
+    }
+
+    /** R5 (James's phone: no tool could fetch the web): `python3` in A0 Lite's shell is the app's own Python, with https. */
+    @Test fun python3RunsInTheShellAndFetchesOverHttps() = runBlocking {
+        val (_, events) = turn(null, "run python")
+        val output = events.filter { it.str("event") == "result" }.joinToString("\n") { it.str("output").orEmpty() }
+        assertTrue("python3 is on the shell's PATH, in the app's folder: $output", "/a0lite/bin/python3" in output)
+        assertTrue("python3 ran: $output", "py-ok 3.14" in output)
+        assertTrue("it fetched the stub over https: $output", "stub-1" in output)
+        val system = stub.bodies.first().second["messages"]!!.jsonArray.first().jsonObject["content"].toString()
+        assertTrue("the model is told about python3 before its first command: $system", "python3 is the app's own Python" in system)
     }
 
     @Test fun a0LiteFilesAreThePinnedRelease() = runBlocking {

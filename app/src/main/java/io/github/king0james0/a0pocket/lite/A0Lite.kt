@@ -72,6 +72,13 @@ object A0Lite {
         file.writeText(JsonObject(config + ("plugins" to JsonObject(plugins))).toString())
         Os.setenv("A0LITE_HOME", home(context).path, true)
         Os.setenv("HOME", context.filesDir.path, true)
+        // R5: python3 and python in the shell run the app's own Python (liba0py.so, src/main/cpp/a0py.c)
+        val lib = context.applicationInfo.nativeLibraryDir
+        val bin = File(home(context), "bin").apply { mkdirs() }
+        for (name in listOf("python3", "python")) File(bin, name).let { it.delete(); Os.symlink("$lib/liba0py.so", it.path) }
+        Os.setenv("PATH", "${bin.path}:${System.getenv("PATH")}", true)
+        Os.setenv("PYTHONHOME", python.path, true)
+        Os.setenv("LD_LIBRARY_PATH", lib, true)
         if (BuildConfig.DEBUG) File(context.filesDir, TEST_CA).takeIf { it.isFile }?.let { File(python, "cacerts.pem").appendText(it.readText()) }
     }
 

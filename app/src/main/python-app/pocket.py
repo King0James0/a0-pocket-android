@@ -194,6 +194,19 @@ def https_only(call: Call) -> None:
         call.exception = RuntimeError(HTTP)
 
 
+PHONE = (
+    "This runs on an Android phone. Its shell is Android's small one: no curl, wget, git, package installer or "
+    "compiler. python3 is the app's own Python 3.14 with the standard library only (no pip): use it for web requests "
+    "(urllib.request), JSON, maths and files."
+)
+
+
+@on(after, "extensions.agent.sections")
+def phone(call: Call) -> None:
+    """R5: the model knows the phone's tools before its first command (on a phone it found none and gave up)."""
+    call.result["phone"] = PHONE
+
+
 @on(after, "extensions.terminal.spawn")
 def android_shell(call: Call) -> None:
     argv, env = call.result

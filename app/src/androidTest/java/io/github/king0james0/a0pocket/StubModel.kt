@@ -48,6 +48,7 @@ import kotlin.concurrent.thread
  * list; any key with [BAD_KEY] in it gets a 401.
  * - a user message with "slow": 40 pieces, 0.25 s apart (for Stop);
  * - with "fail": a 400 answer (an error the app must show as a sentence);
+ * - with "python": one terminal call that runs `python3` and fetches this stub's model list ([python]);
  * - any other user message: one terminal call, `ls` plus a check that the key is not in the shell;
  * - after a tool result: "The tool said: " and the start of what it printed.
  */
@@ -141,7 +142,8 @@ class StubModel(private val delayMs: Long = 0) {
             role == "user" -> event(buildJsonObject {
                 putJsonArray("choices") { addJsonObject { putJsonObject("delta") { putJsonArray("tool_calls") { addJsonObject {
                     put("index", 0); put("id", "call_${requests.size}"); put("type", "function")
-                    putJsonObject("function") { put("name", "terminal"); put("arguments", buildJsonObject { put("command", COMMAND) }.toString()) }
+                    val command = if ("python" in text) python() else COMMAND
+                    putJsonObject("function") { put("name", "terminal"); put("arguments", buildJsonObject { put("command", command) }.toString()) }
                 } } } } }
             })
             else -> listOf("The tool ", "said: ", text.take(200).replace("\n", " | ")).forEach(::piece)
@@ -155,6 +157,10 @@ class StubModel(private val delayMs: Long = 0) {
 
     val base get() = "https://127.0.0.1:$port"
     val auth = Auth()
+
+    /** R5: `python3` in A0 Lite's shell, fetching this stub's model list over https ("stub-1" comes back). */
+    fun python() = "command -v python3; python3 -c \"import sys, urllib.request as u; " +
+        "print('py-ok', sys.version.split()[0]); print(u.urlopen('$url/models').read().decode())\""
 
     /**
      * L6: OpenAI's sign-in on the open-source track as its pages document it (discovery, RS256 keys, the code and

@@ -139,6 +139,10 @@ android {
     // AGP's default list without "<dir>_*": that entry drops every asset folder whose name starts with "_", and
     // Python's library has such folders (compression/_common, zipfile/_path, _pyrepl, __phello__)
     androidResources.ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
+
+    // R5: Android extracts the native libraries into the app's library folder, the one place it lets an app run a
+    // program from (liba0py.so, A0 Lite's python3); without this they stay inside the APK
+    packaging.jniLibs.useLegacyPackaging = true
 }
 
 kotlin {
