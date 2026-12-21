@@ -58,7 +58,7 @@ import io.github.king0james0.a0pocket.ui.components.PocketButton
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import kotlinx.coroutines.launch
 
-/** Returns true when the message left (or is queued); false keeps the text and files in the box. */
+/** Returns true when the message left (or is queued); false puts the text back and keeps the files in the box. */
 typealias SendAction = suspend (text: String, files: List<Picked>, context: Context) -> Boolean
 
 /**
@@ -122,11 +122,10 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
         if (text.isBlank() && files.isEmpty() || uploading != null) return     // one send at a time (ChatsHub.sendOnce)
         val sent = text.trim()
         val with = files.toList()
+        edit("")                                     // R9: the text leaves the box at once; a failed send puts it back
         scope.launch {
-            if (action(sent, with, context)) {
-                files.removeAll(with)
-                if (text.trim() == sent) edit("")
-            }
+            if (action(sent, with, context)) files.removeAll(with)
+            else if (text.isEmpty()) edit(sent)
         }
     }
 

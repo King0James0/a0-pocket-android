@@ -95,8 +95,16 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
     if (contextId == null) {
         A0PocketScaffold(title = "New chat", onMenu = onMenu, actions = { BellAction() }) { pad ->
             Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding())) {
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text("Type a message to start this chat.", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge)
+                // R9 (James's phone: A0 Lite's first send waited 8.8 s with the text still in the box): the message shows
+                // at once, with a working row, while the chat is made
+                var pending by remember { mutableStateOf<String?>(null) }
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = pending?.let { Alignment.TopStart } ?: Alignment.Center) {
+                    pending?.let { text ->
+                        Column(Modifier.padding(horizontal = 4.dp, vertical = PocketSize.gutter), verticalArrangement = Arrangement.spacedBy(PocketSize.gap)) {
+                            MessageBubble("", Bubble(0, "", "user", text, System.currentTimeMillis() / 1000.0, false))
+                            WorkingRow(listOf(if (ConfigManager.liteMode) "Starting A0 Lite" else "Sending"), paused = false)
+                        }
+                    } ?: Text("Type a message to start this chat.", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge)
                 }
                 val failed by ChatsHub.error.collectAsStateWithLifecycle()          // B9: a failed create says so
                 failed?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
@@ -104,7 +112,8 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                 if (ConfigManager.liteMode) PlanLine(Modifier.padding(horizontal = PocketSize.gutter))
                 val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
                 Composer(contextId = null, running = false, paused = false, uploading = uploads[""], files = !ConfigManager.liteMode, onSend = { text, files, context ->
-                    ChatsHub.sendOnce("") { ChatsHub.firstSend(context, text, files) }?.let { onCreated(it); true } ?: false
+                    pending = text
+                    ChatsHub.sendOnce("") { ChatsHub.firstSend(context, text, files) }?.let { onCreated(it); true } ?: false.also { pending = null }
                 }, onSteer = null)
             }
         }
