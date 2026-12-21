@@ -74,6 +74,10 @@ a changed screen fails that step. Never against a server that someone uses.
   <the key's SHA-256 fingerprint>`. It passes only when the APK verifies, has exactly one signer, that signer
   is the release key, and it is not the debug certificate. Why: a build can succeed and still sign with
   the wrong key.
+- Then: `python tools/check_native_names.py app/build/outputs/apk/release/app-release.apk`. It passes only when
+  every app class a native library names (JNI) kept its name and its members' names through R8. Why: the
+  emulator checks run a debug build, which R8 never touches; in 0.3.0's first release build R8 renamed the
+  terminal's fields and the terminal aborted on a phone.
 - Run `python tools/opsec_sweep.py --history` with the private terms file before the FIRST push and
   every push after. Why: it checks every commit's files (binary ones too) and every message.
 - Build the APK AFTER the last commit. Why: a commit after the build means the APK is not the tagged
