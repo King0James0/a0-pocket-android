@@ -28,8 +28,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import io.github.king0james0.a0pocket.lite.ChatGpt
 import io.github.king0james0.a0pocket.lite.LiteAsk
 import io.github.king0james0.a0pocket.lite.LiteLink
+import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.ui.components.PocketButton
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
@@ -62,6 +66,18 @@ fun LitePanel(contextId: String, running: Boolean) {
         usage?.takeIf { it.chat == contextId }?.line()?.let {
             Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
         }
+        PlanLine()
+    }
+}
+
+/** L6, OpenAI's UI guidelines: near the composer, the plan in use and a way to its usage limits. */
+@Composable
+fun PlanLine(modifier: Modifier = Modifier) {
+    val model by LiteModel.saved.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    if (model?.kind == LiteModel.Kind.CHATGPT) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text("Using ChatGPT plan", color = LocalPocket.current.textSecondary, style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { ChatGpt.open(context, ChatGpt.USAGE) }) { Text("Manage usage", style = MaterialTheme.typography.bodySmall) }
     }
 }
 

@@ -63,7 +63,11 @@ object A0Lite {
         for (name in extensions) File(python, "app/$name").copyTo(File(root, "extensions/$name"), overwrite = true)
         val file = File(root, "config.json")
         var config = runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
-        LiteModel.saved.value?.let { config = LiteModel.configure(config, it); Os.setenv(it.kind.variable, it.key, true) }
+        LiteModel.saved.value?.let {
+            config = LiteModel.configure(config, it)
+            val key = if (it.kind == LiteModel.Kind.CHATGPT) ChatGpt.account.value?.access.orEmpty() else it.key   // L6: the app renews it (LiteLink)
+            Os.setenv(it.kind.variable, key, true)
+        }
         val plugins = (config["plugins"] as? JsonObject).orEmpty() + turnedOff.associateWith { JsonPrimitive(false) }
         file.writeText(JsonObject(config + ("plugins" to JsonObject(plugins))).toString())
         Os.setenv("A0LITE_HOME", home(context).path, true)

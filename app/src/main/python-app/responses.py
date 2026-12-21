@@ -1,13 +1,23 @@
-"""OpenAI's Responses API for A0 Lite: the app sets `"api": "responses"` on the provider `openai` (decision P-1 = A).
+"""OpenAI's Responses API for A0 Lite: the app sets `"api": "responses"` on the provider `openai` (decision P-1 = A),
+and `"api": "chatgpt"` on its provider `chatgpt`, a ChatGPT plan signed in (L6), which takes tools in a namespace.
 
 OpenAI's newest models call tools only through this API; A0 Lite's own `openai` entry speaks chat completions. The app
 copies this file next to its bridge into A0 Lite's personal config root; A0 Lite's own files stay as released. Each
 request is whole (`store: false`): the conversation is sent every time, as with chat completions.
 """
 
+import functools
 import json
 
 from extensions import llm
+
+KEPT = "responses.calls"  # in the `_extras` of a reply that called tools: its call items as they came
+USAGE = "https://chatgpt.com/settings/usage"
+PLAN = {  # OpenAI's codes after which a ChatGPT plan's request must not be tried again (errors-and-recovery)
+    "subscription_sharing_usage_limit_exceeded": f"Your ChatGPT plan has reached a usage limit for apps. See {USAGE}.",
+    "subscription_sharing_user_not_eligible": "ChatGPT plan use is not available for this account or workspace. Use an API key instead.",
+}
+LATER = ("subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable")  # 503: try again later
 
 
 def parts(content, role: str) -> list[dict]:
@@ -25,10 +35,11 @@ def parts(content, role: str) -> list[dict]:
 
 
 def items(messages: list[dict]) -> tuple[str, list[dict]]:
-    """The system prompt, and the rest of the conversation as Responses input items."""
+    """The system prompt, and the rest of the conversation as Responses input items. A call goes back as it came."""
     system, found = [], []
-    for message in llm.plain(messages):
+    for kept, message in zip(messages, llm.plain(messages)):
         role = message["role"]
+        calls = kept.get("_extras", {}).get(KEPT)
         if role == "system":
             system.append(message["content"] if isinstance(message["content"], str) else json.dumps(message["content"]))
         elif role == "tool":
@@ -37,32 +48,49 @@ def items(messages: list[dict]) -> tuple[str, list[dict]]:
         else:
             if said := parts(message.get("content"), role):
                 found.append({"role": role, "content": said})
+            if calls:
+                found.extend(calls)
+                continue
             for call in message.get("tool_calls") or []:
                 function = call["function"]
                 found.append({"type": "function_call", "call_id": call["id"], "name": function["name"], "arguments": function["arguments"] or "{}"})
     return "\n\n".join(system), found
 
 
-def functions(tools: list[dict]) -> list[dict]:
-    """Chat-completions tools as Responses tools: the function's fields one level up."""
-    return [{"type": "function", **tool["function"]} for tool in tools]
+def functions(tools: list[dict], grouped: bool) -> list[dict]:
+    """Chat-completions tools as Responses tools: the function's fields one level up; for a ChatGPT plan in a namespace."""
+    found = [{"type": "function", **tool["function"]} for tool in tools]
+    return [{"type": "namespace", "name": "a0lite", "description": "A0 Lite's tools on this phone.", "tools": found}] if grouped else found
 
 
-async def respond(provider: llm.Provider, model: str, messages: list[dict], on_text, tools) -> dict:
-    """`POST /responses`, streamed."""
+async def stream(provider: llm.Provider, body: dict):
+    """The events; a refusal sent before the stream with one of [PLAN]'s codes becomes its sentence (A0 Lite would try a 429 again)."""
+    try:
+        async for event in llm.events(provider, "/responses", body):
+            yield event
+    except RuntimeError as e:
+        if code := next((code for code in PLAN if code in str(e)), None):
+            raise RuntimeError(PLAN[code]) from None
+        raise
+
+
+async def respond(provider: llm.Provider, model: str, messages: list[dict], on_text, tools, grouped: bool = False) -> dict:
+    """`POST /responses`, streamed. `grouped`: a ChatGPT plan's sign-in, which takes tools only in a namespace."""
     llm.usage.clear()
     instructions, given = items(messages)
     body = {"model": model, "input": given, "stream": True, "store": False}
     if instructions:
         body["instructions"] = instructions
     if tools:
-        body["tools"] = functions(tools)
-    reply, reasoning, calls, ended = {"role": "assistant", "content": ""}, "", {}, False
-    async for event in llm.events(provider, "/responses", {**body, **provider.body}):
+        body["tools"] = functions(tools, grouped)
+    reply, reasoning, calls, done, ended = {"role": "assistant", "content": ""}, "", {}, [], False
+    async for event in stream(provider, {**body, **provider.body}):
         kind = event.get("type", "")
         if kind == "error" or kind == "response.failed":
             error = event if kind == "error" else (event.get("response") or {}).get("error") or {}
-            passing = llm.passing(error.get("code")) or error.get("code") in ("rate_limit_exceeded", "server_error")
+            if error.get("code") in PLAN:
+                raise RuntimeError(PLAN[error["code"]])
+            passing = llm.passing(error.get("code")) or error.get("code") in ("rate_limit_exceeded", "server_error", *LATER)
             raise (llm.Unavailable if passing else RuntimeError)(f"{provider.name}: {error.get('message') or error}")
         if kind == "response.output_text.delta":
             if text := event["delta"] if reply["content"] else event["delta"].lstrip():  # a reply does not start with white space
@@ -75,6 +103,7 @@ async def respond(provider: llm.Provider, model: str, messages: list[dict], on_t
             call = calls.setdefault(item["id"], {"id": item["call_id"], "type": "function", "function": {"name": item["name"], "arguments": ""}})
             if kind == "response.output_item.done":
                 call["function"]["arguments"] = item.get("arguments") or call["function"]["arguments"]
+                done.append({key: value for key, value in item.items() if key not in ("id", "status")})
             llm.calling()
         elif kind == "response.function_call_arguments.delta" and event.get("item_id") in calls:
             calls[event["item_id"]]["function"]["arguments"] += event["delta"]
@@ -89,7 +118,10 @@ async def respond(provider: llm.Provider, model: str, messages: list[dict], on_t
         raise llm.Unavailable(f"{provider.name}: the reply stopped before it was complete")
     if calls:
         reply["tool_calls"] = list(calls.values())
+        if len(done) == len(calls):
+            reply["_extras"] = {KEPT: done}
     return llm.thought(reply, reasoning)
 
 
 llm.APIS["responses"] = respond
+llm.APIS["chatgpt"] = functools.partial(respond, grouped=True)  # L6: the app's provider `chatgpt`, signed in

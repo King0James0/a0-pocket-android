@@ -35,6 +35,7 @@ object LiteModel {
     enum class Kind(val id: String, val label: String, val url: String) {
         CLAUDE("anthropic", "Claude", "https://api.anthropic.com/v1"),          // A0 Lite's bundled plugin a0lite/anthropic
         OPENAI("openai", "OpenAI", "https://api.openai.com/v1"),                // through responses.py (P-1 = A)
+        CHATGPT("chatgpt", "ChatGPT plan", "https://api.openai.com/v1"),        // L6: signed in, no key (ChatGpt.kt)
         GEMINI("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta"),   // the bundled plugin a0lite/gemini
         GROK("xai", "Grok", "https://api.x.ai/v1"),                             // A0 Lite's own `xai` entry
         OWN("own", "Own server", "");                                           // any chat-completions server
@@ -117,9 +118,14 @@ object LiteModel {
         }
     }
 
-    /** The model ids in a model list: `data[].id`, or for Gemini the `models[]` that can generate content. */
+    /**
+     * The model ids in a model list: `data[].id`; for Gemini the `models[]` that can generate content; for a ChatGPT
+     * plan the `models[]` meant to be listed, by `slug`, in the server's order.
+     */
     internal fun names(kind: Kind, text: String): List<String> {
         val o = Json.parseToJsonElement(text).jsonObject
+        if (kind == Kind.CHATGPT) return (o["models"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { it.str("visibility") == "list" }.mapNotNull { it.str("slug") }
         val rows = (o[if (kind == Kind.GEMINI) "models" else "data"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
         return if (kind == Kind.GEMINI) rows.filter { r -> (r["supportedGenerationMethods"] as? JsonArray).orEmpty().any { (it as? JsonPrimitive)?.contentOrNull == "generateContent" } }
             .mapNotNull { r -> r.str("name")?.removePrefix("models/") }.sorted()
@@ -157,6 +163,7 @@ object LiteModel {
             put("url", JsonPrimitive(c.url))
             if (c.kind == Kind.OWN) put("title", JsonPrimitive("Own server"))
             if (c.kind == Kind.OPENAI) put("api", JsonPrimitive("responses"))
+            if (c.kind == Kind.CHATGPT) { put("title", JsonPrimitive("ChatGPT plan")); put("api", JsonPrimitive("chatgpt")) }
         }
         return JsonObject(config + mapOf(
             "provider" to JsonPrimitive(c.kind.id),

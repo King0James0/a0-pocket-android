@@ -80,6 +80,8 @@ class LiteModelTest {
         val gemini = """{"models": [{"name": "models/g-1", "supportedGenerationMethods": ["generateContent"]},
             {"name": "models/embed", "supportedGenerationMethods": ["embedContent"]}]}"""
         assertEquals(listOf("g-1"), LiteModel.names(Kind.GEMINI, gemini))
+        val plan = """{"models": [{"slug": "z-1", "visibility": "list"}, {"slug": "hidden", "visibility": "hide"}, {"slug": "a-1", "visibility": "list"}]}"""
+        assertEquals("a ChatGPT plan: the listed slugs, in the server's order", listOf("z-1", "a-1"), LiteModel.names(Kind.CHATGPT, plan))
         assertEquals("invalid x-api-key", LiteModel.said("""{"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}"""))
         assertEquals("Incorrect API key", LiteModel.said("""{"error": "Incorrect API key"}"""))
         assertEquals("Claude refused the key (401): invalid x-api-key Check the key.",

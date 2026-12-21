@@ -105,6 +105,15 @@ object LiteLink {
             }
             s.soTimeout = 0
             socket = s; out = o
+            if (LiteModel.saved.value?.kind == LiteModel.Kind.CHATGPT) {    // L6: an access token lasts an hour; this process renews it
+                try {
+                    token()
+                } catch (e: Exception) {
+                    end()
+                    throw PocketApiException(0, "chatgpt", ChatGpt.problem(e))
+                }
+                scope.launch { while (socket === s) { delay(5 * 60_000L); if (socket === s) runCatching { token() } } }
+            }
             val id = (hello["chat"] as? JsonPrimitive)?.contentOrNull ?: throw notStarted()
             chat = id
             running = (hello["running"] as? JsonPrimitive)?.booleanOrNull == true
@@ -131,6 +140,11 @@ object LiteLink {
     fun send(text: String) = write(line("send", text))
 
     fun stop() = write(line("stop"))
+
+    private fun token() {
+        val token = ChatGpt.access() ?: throw ChatGpt.Refused("You are not signed in to ChatGPT. Open Settings, then \"Model for A0 Lite\".")
+        write((buildJsonObject { put("type", "pocket"); put("action", "token"); put("token", token) }.toString() + "\n").toByteArray())
+    }
 
     /** L8: the user's answer to the command [id] waits for. */
     fun answer(id: Int, allow: Boolean) = write((buildJsonObject {

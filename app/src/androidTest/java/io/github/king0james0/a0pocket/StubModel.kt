@@ -111,6 +111,7 @@ class StubModel(private val delayMs: Long = 0) {
         val body = ByteArray(headers["content-length"]?.toInt() ?: 0).also { var n = 0; while (n < it.size) n += input.read(it, n, it.size - n) }
         val path = head.firstOrNull()?.split(" ")?.getOrNull(1).orEmpty()
         heads += path to headers
+        auth.answer(path, String(body), headers["authorization"])?.let { (status, json) -> return send(out, status, "application/json", json) }
         if (listOf("authorization", "x-goog-api-key").any { BAD_KEY in headers[it].orEmpty() })
             return send(out, "401 Unauthorized", "application/json", """{"error":{"message":"the stub refused this key"}}""")
         if (head.firstOrNull()?.startsWith("GET") == true) return send(out, "200 OK", "application/json", when {
@@ -150,6 +151,112 @@ class StubModel(private val delayMs: Long = 0) {
             event(buildJsonObject { putJsonArray("choices") {}; putJsonObject("usage") { put("prompt_tokens", 111); put("completion_tokens", 22); put("total_tokens", 133) } })
         out.write("data: [DONE]\n\n".toByteArray())
         out.flush()
+    }
+
+    val base get() = "https://127.0.0.1:$port"
+    val auth = Auth()
+
+    /**
+     * L6: OpenAI's sign-in on the open-source track as its pages document it (discovery, RS256 keys, the code and
+     * refresh grants with a rotating refresh token, revoke), the ChatGPT model list, and Responses that take tools only
+     * in a namespace. [authorize] stands in for the browser and OpenAI's sign-in page.
+     */
+    inner class Auth {
+        private val keys = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+        val clientId = "oaiapp_stub"
+        @Volatile var expiresIn = 3600
+        @Volatile var scope = "chatgpt.tokens.use.direct email offline_access openid profile resource.invoke"
+        @Volatile var badSignature = false
+        @Volatile var planError: Pair<String, String>? = null                // status line and body for ChatGPT /responses
+        @Volatile var refuseRefresh: String? = null                        // status line for every refresh
+        val asked = CopyOnWriteArrayList<Map<String, String>>()            // every authorize request's parameters
+        val access = CopyOnWriteArrayList<String>()                        // every access token issued, in order
+        val bearers = CopyOnWriteArrayList<String>()                       // the token on every ChatGPT /responses request
+        val revoked = CopyOnWriteArrayList<String>()
+        val staleRefreshes = CopyOnWriteArrayList<String>()                // a refresh token used after it rotated
+        @Volatile private var refresh = ""
+        private var n = 0
+
+        fun authorize(url: String): Map<String, String> = form(url.substringAfter("?")).also { asked += it }
+
+        /** The browser coming back to the app's loopback listener with [query] (a raw socket: the app allows no cleartext client). */
+        fun callback(asked: Map<String, String>, query: String) {
+            val u = java.net.URI(asked.getValue("redirect_uri"))
+            java.net.Socket("127.0.0.1", u.port).use { s ->
+                s.getOutputStream().write("GET ${u.path}?$query HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n".toByteArray())
+                s.getInputStream().readBytes()
+            }
+        }
+
+        /** The user signs in and allows plan use: OpenAI's page, then the redirect with the code and the issued client id. */
+        fun signIn(url: String) = authorize(url).let { callback(it, "code=code-stub&state=${it["state"]}&client_id=$clientId&scope=" + scope.replace(" ", "+")) }
+
+        @Synchronized
+        private fun tokens(nonce: String?): String {
+            n++
+            val token = "chatgpt-access-$n"; refresh = "chatgpt-refresh-$n"; access += token
+            return buildJsonObject {
+                put("access_token", token); put("refresh_token", refresh); put("token_type", "Bearer"); put("expires_in", expiresIn); put("scope", scope)
+                if (nonce != null) put("id_token", idToken(nonce))
+            }.toString()
+        }
+
+        private fun idToken(nonce: String): String {
+            fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+            val head = b64("""{"alg":"RS256","kid":"stub-key","typ":"JWT"}""".toByteArray())
+            val now = System.currentTimeMillis() / 1000
+            val body = b64(buildJsonObject {
+                put("iss", base); put("aud", clientId); put("sub", "user-stub"); put("email", "stub@example.com")
+                put("nonce", nonce); put("iat", now); put("exp", now + 3600)
+            }.toString().toByteArray())
+            val sig = java.security.Signature.getInstance("SHA256withRSA").run { initSign(keys.private); update("$head.$body".toByteArray()); sign() }
+            if (badSignature) sig[0] = (sig[0] + 1).toByte()
+            return "$head.$body.${b64(sig)}"
+        }
+
+        fun answer(path: String, body: String, bearer: String?): Pair<String, String>? {
+            val f = form(body)
+            fun b64(b: java.math.BigInteger) = Base64.getUrlEncoder().withoutPadding().encodeToString(b.toByteArray().dropWhile { it == 0.toByte() }.toByteArray())
+            val key = keys.public as java.security.interfaces.RSAPublicKey
+            return when {
+                path == "/.well-known/openid-configuration" -> "200 OK" to
+                    """{"issuer":"$base","jwks_uri":"$base/jwks","revocation_endpoint":"$base/oauth/revoke"}"""
+                path == "/jwks" -> "200 OK" to """{"keys":[{"kty":"RSA","kid":"stub-key","alg":"RS256","n":"${b64(key.modulus)}","e":"${b64(key.publicExponent)}"}]}"""
+                path == "/api/accounts/oauth/token" && f["grant_type"] == "authorization_code" -> {
+                    val a = asked.lastOrNull().orEmpty()
+                    val verifier = f["code_verifier"].orEmpty()
+                    val challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+                    when {
+                        f["code"] != "code-stub" || f["client_id"] != clientId || f["redirect_uri"] != a["redirect_uri"] ||
+                            challenge != a["code_challenge"] || f["resource"] != "https://api.openai.com/v1" ->
+                            "400 Bad Request" to """{"error":"invalid_grant","error_description":"the stub refused this exchange: $f"}"""
+                        else -> "200 OK" to tokens(a["nonce"])
+                    }
+                }
+                path == "/api/accounts/oauth/token" && f["grant_type"] == "refresh_token" -> synchronized(this) {
+                    val refused = refuseRefresh
+                    if (refused != null) refused to """{"error":"invalid_grant"}"""
+                    else if (f["refresh_token"] != refresh || f["client_id"] != clientId) { staleRefreshes += f["refresh_token"].orEmpty(); "400 Bad Request" to """{"error":"invalid_grant"}""" }
+                    else "200 OK" to tokens(null)
+                }
+                path == "/oauth/revoke" -> { revoked += f["token"].orEmpty(); "200 OK" to "" }
+                bearer?.startsWith("Bearer chatgpt-access-") == true && path.endsWith("/models") -> "200 OK" to
+                    """{"models":[{"slug":"stub-1","display_name":"Stub","visibility":"list"},{"slug":"stub-hidden","display_name":"Hidden","visibility":"hide"}]}"""
+                bearer?.startsWith("Bearer chatgpt-access-") == true && path.endsWith("/responses") -> {
+                    bearers += bearer.removePrefix("Bearer ")
+                    planError?.let { return it }
+                    val tools = Json.parseToJsonElement(body).jsonObject["tools"]?.jsonArray.orEmpty()
+                    if (tools.any { (it.jsonObject["type"] as? JsonPrimitive)?.content == "function" })
+                        "400 Bad Request" to """{"error":{"message":"the stub takes tools only in a namespace"}}"""
+                    else null                                                   // namespaced: the Responses stream below
+                }
+                else -> null
+            }
+        }
+
+        private fun form(text: String) = text.split("&").filter { "=" in it }.associate {
+            java.net.URLDecoder.decode(it.substringBefore("="), "UTF-8") to java.net.URLDecoder.decode(it.substringAfter("="), "UTF-8")
+        }
     }
 
     /** OpenAI's Responses API: a terminal call first ([RESPONSES_COMMAND], its arguments in two pieces), then what it printed. */

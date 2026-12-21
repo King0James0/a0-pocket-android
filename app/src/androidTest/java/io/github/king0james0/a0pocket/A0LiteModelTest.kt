@@ -58,7 +58,7 @@ class A0LiteModelTest {
     private fun url(kind: Kind) = LiteModel.address(kind, stub.url).getOrThrow()
 
     @Test fun testAsksEachProviderAsA0LiteDoes() = runBlocking {
-        for (kind in Kind.entries) {
+        for (kind in Kind.entries - Kind.CHATGPT) {                // a plan signs in, no key: A0LiteChatGptTest
             stub.heads.clear()
             assertEquals(kind.label, listOf("stub-1"), LiteModel.models(kind, url(kind), "${StubModel.PLANTED}-${kind.id}"))
             val (path, h) = stub.heads.single()

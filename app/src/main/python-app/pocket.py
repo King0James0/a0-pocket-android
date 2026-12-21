@@ -12,6 +12,7 @@ address that is not https.
 import asyncio
 import importlib
 import itertools
+import os
 
 from core import kernel, paths, ui
 from core.extensions import Call, after, before
@@ -21,6 +22,7 @@ from extensions.tools import Result
 session.FOLDER = paths.HOME / "run"
 SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these never reaches the shell
 MODES = ("ask", "plan", "free")  # the app's Restricted, Plan only, Unrestricted
+CHATGPT = "CHATGPT_API_KEY"  # the provider `chatgpt` reads its key here: the app's LiteModel.Kind.CHATGPT.variable
 DENIED = "The user said no to this command. It did not run. Do not run it again unless the user asks for it."
 PLANNED = "Plan only is on: this command did not run, and no command will. Say what you would run and why."
 HTTP = ("This address starts with http://. A0 Pocket needs https://. "  # the app's LiteModel.HTTP_REFUSED, word for word
@@ -107,6 +109,8 @@ async def receive(call: Call) -> None:
             ui.fail(e)
     elif action == "stop" and kernel.busy():
         kernel.turn.cancel()
+    elif action == "token" and message.get("token"):  # L6: the app renewed the ChatGPT access token (an hour each)
+        os.environ[CHATGPT] = str(message["token"])  # its name holds KEY: never in the shell (android_shell)
 
 
 @on(before, "extensions.agent.turn")

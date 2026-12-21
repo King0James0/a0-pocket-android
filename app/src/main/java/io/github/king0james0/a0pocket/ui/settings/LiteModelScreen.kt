@@ -32,6 +32,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.platform.LocalContext
+import io.github.king0james0.a0pocket.lite.ChatGpt
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.lite.LiteModel.Kind
@@ -39,7 +41,9 @@ import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
 import io.github.king0james0.a0pocket.ui.components.PocketCard
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** The words of the setup page that are not in the code's logic: where a key comes from, and the plan credits. */
 object LiteModelText {
@@ -51,6 +55,8 @@ object LiteModelText {
             "on claude.ai in a web browser, open Settings > Billing and link a Claude Console organization in the API " +
             "credits section. Then make the key in that organization."
         Kind.OPENAI -> "Make a key at platform.openai.com."
+        Kind.CHATGPT -> "Uses your ChatGPT Plus or Pro plan instead of an API key. What A0 Lite does counts against your " +
+            "plan's usage limits, which ChatGPT shares among all the apps you allow."
         Kind.GEMINI -> "Make a key at aistudio.google.com. Google AI Pro and Ultra plans include monthly Google Cloud " +
             "credits for the Gemini API: in AI Studio, set up prepaid billing (a first deposit, usually \$5), then apply " +
             "the credits on your Google Developer Program benefits page."
@@ -88,12 +94,16 @@ fun LiteModelScreen(onBack: () -> Unit) {
         keyboard?.hide()
         val url = LiteModel.address(kind, address).getOrElse { result = false to it.message.orEmpty(); return }
         val k = keyInUse()
-        if (k.isEmpty() && kind != Kind.OWN) { result = false to "Paste the API key from ${kind.label}."; return }
+        if (k.isEmpty() && kind != Kind.OWN && kind != Kind.CHATGPT) { result = false to "Paste the API key from ${kind.label}."; return }
         val k0 = kind
         testing = true
         result = null
         scope.launch {
-            runCatching { LiteModel.models(k0, url, k) }.onSuccess { list ->
+            runCatching {
+                val token = if (k0 != Kind.CHATGPT) k else withContext(Dispatchers.IO) { ChatGpt.access() }
+                    ?: throw ChatGpt.Refused("Continue with ChatGPT first.")
+                LiteModel.models(k0, url, token)
+            }.onSuccess { list ->
                 found = list
                 if (model.isBlank() && list.size == 1) model = list[0]
                 val m = model.trim()
@@ -106,7 +116,7 @@ fun LiteModelScreen(onBack: () -> Unit) {
                 }
             }.onFailure {
                 passed = null
-                result = false to LiteModel.problem(k0, url, it)
+                result = false to if (it is ChatGpt.Refused) it.message.orEmpty() else LiteModel.problem(k0, url, it)
             }
             testing = false
         }
@@ -152,13 +162,16 @@ fun LiteModelScreen(onBack: () -> Unit) {
                     if (address.trim().startsWith("http://", ignoreCase = true))
                         Text(LiteModel.HTTP_REFUSED, color = A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 }
-                OutlinedTextField(value = key, onValueChange = { key = it; passed = null }, singleLine = true,
-                    label = { Text(if (kind == Kind.OWN) "API key (if your server needs one)" else "API key") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-                if (keptKey != null) Text("A key is kept for ${kind.label}. Leave this empty to use it.",
-                    color = A0PocketColors.TextSecondary, fontSize = 12.sp)
+                if (kind == Kind.CHATGPT) ChatGptAccount(onResult = { result = it; passed = null })
+                else {
+                    OutlinedTextField(value = key, onValueChange = { key = it; passed = null }, singleLine = true,
+                        label = { Text(if (kind == Kind.OWN) "API key (if your server needs one)" else "API key") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                    if (keptKey != null) Text("A key is kept for ${kind.label}. Leave this empty to use it.",
+                        color = A0PocketColors.TextSecondary, fontSize = 12.sp)
+                }
                 OutlinedTextField(value = model, onValueChange = { model = it }, singleLine = true, label = { Text("Model") },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 if (found.isNotEmpty()) Box {
@@ -177,14 +190,50 @@ fun LiteModelScreen(onBack: () -> Unit) {
                 result?.let { (ok, text) ->
                     Text(text, color = if (ok) A0PocketColors.Success else A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                 }
-                if (saved != null) PocketButton(text = "Remove key", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+                val plan = saved?.kind == Kind.CHATGPT                       // L6: a plan has no key; Sign out ends the sign-in
+                if (saved != null) PocketButton(text = if (plan) "Stop using the plan" else "Remove key", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
                     LiteModel.clear()
                     key = ""; passed = null
-                    result = true to "The key is removed. A0 Lite has no model now."
+                    result = true to if (plan) "A0 Lite no longer uses your ChatGPT plan. It has no model now." else "The key is removed. A0 Lite has no model now."
                     scope.launch { runCatching { LiteLink.restart() } }
                 })
             }
             Text(LiteModelText.COST, color = A0PocketColors.TextPrimary, fontSize = 13.sp)
         }
+    }
+}
+
+/** L6: the ChatGPT account: "Continue with ChatGPT" (OpenAI's own button words), or who is signed in, Sign out and Manage usage. */
+@Composable
+private fun ChatGptAccount(onResult: (Pair<Boolean, String>) -> Unit) {
+    val account by ChatGpt.account.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var waiting by remember { mutableStateOf(false) }
+    val a = account
+    if (a != null && a.signedIn && a.plan) {
+        Text("Signed in to ChatGPT${if (a.email.isNotEmpty()) " as ${a.email}" else ""}.", color = A0PocketColors.TextPrimary,
+            fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PocketButton(text = "Manage usage", quiet = true, modifier = Modifier.weight(1f), onClick = { ChatGpt.open(context, ChatGpt.USAGE) })
+            PocketButton(text = "Sign out", quiet = true, modifier = Modifier.weight(1f), onClick = {
+                scope.launch {
+                    val confirmed = withContext(Dispatchers.IO) { runCatching { ChatGpt.signOut() }.getOrDefault(false) }
+                    onResult(true to if (confirmed) "Signed out of ChatGPT." else
+                        "Signed out on this phone. OpenAI did not confirm the end of the session: you can disconnect A0 Pocket in ChatGPT's settings.")
+                }
+            })
+        }
+    } else {
+        PocketButton(text = if (waiting) "Waiting for the browser..." else "Continue with ChatGPT", modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+            if (waiting) return@PocketButton
+            waiting = true
+            scope.launch {
+                runCatching { ChatGpt.signIn(context) }
+                    .onSuccess { onResult(true to "Signed in to ChatGPT${if (it.email.isNotEmpty()) " as ${it.email}" else ""}. Now press Test.") }
+                    .onFailure { onResult(false to ChatGpt.problem(it)) }
+                waiting = false
+            }
+        })
     }
 }

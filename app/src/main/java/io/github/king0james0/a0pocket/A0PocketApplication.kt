@@ -13,6 +13,7 @@ import android.net.Network
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.demo.DemoServer
 import io.github.king0james0.a0pocket.inbox.Chime
+import io.github.king0james0.a0pocket.lite.ChatGpt
 import io.github.king0james0.a0pocket.lite.LiteBackend
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.lite.LiteModel
@@ -33,6 +34,7 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         LogCollector.init(this)
         ConfigManager.init(this)
         LiteModel.init(this)                         // L5: the model A0 Lite uses, in both processes
+        ChatGpt.init(this)                           // L6: a ChatGPT plan sign-in, in both processes
         if (getProcessName().endsWith(":a0lite")) return     // A0 Lite's own process (A0LiteService) runs Python only
         LiteLink.init(this)
         LiteBackend.init(this)

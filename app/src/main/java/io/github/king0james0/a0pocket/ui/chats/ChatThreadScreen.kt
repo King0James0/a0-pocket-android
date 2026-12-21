@@ -101,6 +101,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                 val failed by ChatsHub.error.collectAsStateWithLifecycle()          // B9: a failed create says so
                 failed?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
+                if (ConfigManager.liteMode) PlanLine(Modifier.padding(horizontal = PocketSize.gutter))
                 val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
                 Composer(contextId = null, running = false, paused = false, uploading = uploads[""], onSend = { text, files, context ->
                     ChatsHub.sendOnce("") { ChatsHub.firstSend(context, text, files) }?.let { onCreated(it); true } ?: false

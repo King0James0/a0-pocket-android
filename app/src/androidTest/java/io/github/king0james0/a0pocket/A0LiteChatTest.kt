@@ -18,6 +18,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.lite.A0Lite
+import io.github.king0james0.a0pocket.lite.ChatGpt
+import kotlin.concurrent.thread
 import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.ui.settings.LiteModelText
 import org.junit.After
@@ -168,4 +170,51 @@ class A0LiteChatTest {
             LiteModel.base = base
         }
     }
+
+    /** L6 on the screens: the browser and OpenAI's page are [StubModel.Auth] (ChatGpt.open), everything else is the app. */
+    @Test fun theModelPageSignsInWithChatGptAndSignsOut() {
+        val http = LiteModel.http; val base = LiteModel.base; val issuer = ChatGpt.auth; val open = ChatGpt.open
+        LiteModel.http = stub.client(); LiteModel.base = { stub.url }; ChatGpt.auth = stub.base
+        ChatGpt.open = { _, url -> if ("/authorize?" in url) thread { stub.auth.signIn(url) } else opened += url }
+        File(app.filesDir, "a0pocket_chatgpt.sealed").delete(); ChatGpt.init(app)
+        LiteModel.clear()
+        ConfigManager.liteMode = true
+        fun press(text: String) { settle(); ui.onNodeWithText(text).performScrollTo().performClick() }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                see("Message")
+                ui.onNodeWithContentDescription("Open chats").performClick()
+                tap("Settings"); tap("Set up the model")
+                press("ChatGPT plan")
+                see("Uses your ChatGPT Plus or Pro plan instead of an API key.")
+                if (ui.onAllNodes(hasSetTextAction() and hasText("API key", substring = true)).fetchSemanticsNodes().isNotEmpty())
+                    throw AssertionError("a ChatGPT plan asks for no key")
+                press("Test"); see("Continue with ChatGPT first.")
+                shot("s10-6-chatgpt")
+                press("Continue with ChatGPT")
+                see("Signed in to ChatGPT as stub@example.com. Now press Test.")
+                press("Test"); see("PASS: ChatGPT plan answered. Model: stub-1.")
+                press("Save"); see("Saved. A0 Lite uses stub-1 from ChatGPT plan."); see("In use: ChatGPT plan, stub-1.")
+                see("Stop using the plan"); if (shown("Remove key")) throw AssertionError("a plan has no key to remove")
+                shot("s10-7-chatgpt-saved")
+                if (LiteModel.saved.value != LiteModel.Choice(LiteModel.Kind.CHATGPT, stub.url, "stub-1", "")) throw AssertionError("kept ${LiteModel.saved.value}")
+                press("Manage usage")
+                waitFor("Manage usage opened ${ChatGpt.USAGE}", 5_000) { ChatGpt.USAGE in opened }
+                repeat(2) { scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; settle() }
+                see("Message"); see("Using ChatGPT plan")                 // OpenAI's UI guidelines: near the composer, with Manage usage
+                shot("s10-8-chatgpt-composer")
+                ui.onNodeWithContentDescription("Open chats").performClick()
+                tap("Settings"); tap("Set up the model")
+                press("Sign out"); see("Signed out of ChatGPT."); see("Continue with ChatGPT")
+                shot("s10-9-chatgpt-signed-out")
+                if (stub.auth.revoked.size != 1) throw AssertionError("revoked ${stub.auth.revoked.size} times")
+            }
+        } finally {
+            LiteModel.clear()
+            File(app.filesDir, "a0pocket_chatgpt.sealed").delete(); ChatGpt.init(app)
+            LiteModel.http = http; LiteModel.base = base; ChatGpt.auth = issuer; ChatGpt.open = open
+        }
+    }
+
+    private val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
 }
