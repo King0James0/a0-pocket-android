@@ -39,8 +39,6 @@ import kotlin.concurrent.thread
  */
 object A0Lite {
     const val VERSION = "0.13.1"
-    /** In a command bubble's text: the command, this character, then what it printed. */
-    const val OUTPUT = '\u0000'
     /** Debug builds only: a test's throwaway certificate authority, trusted by Python next to Android's own. */
     const val TEST_CA = "a0lite-test-ca.pem"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
@@ -86,41 +84,27 @@ object A0Lite {
     fun args(python: File, chat: String?): List<String> =
         listOf(File(python, "app/a0lite/__main__.py").path, "--isolated") + (chat?.let { listOf("resume", it) } ?: emptyList())
 
+    /** A0 Lite's own notes, which it puts behind the user's words (a0lite/extensions/agent.py CHANGED, GONE, `note`). */
+    private val NOTE = Regex("""^(The <[^>]+> section of your system prompt (changed|no longer applies)|The user ran `)""")
+
     /**
-     * A saved chat's `messages.jsonl` as the chat screen's messages: the user's texts, the replies, and each command
-     * the agent ran with what it printed ([OUTPUT] between them). The system prompt is not shown. A0 Lite keeps no
-     * time per message: each gets [time], the seconds when the file was last written.
+     * A saved chat's `messages.jsonl` as the chat screen's messages: the user's own words and the replies. R8 (James,
+     * 2026-12-21: "user should only see results"): the commands the agent ran, what they printed, A0 Lite's notes and
+     * the system prompt are not shown; Restricted mode's question still shows each command before it runs. A0 Lite
+     * keeps no time per message: each gets [time], the seconds when the file was last written.
      */
     fun messages(lines: List<String>, time: Double = 0.0): List<PocketMessage> {
-        data class Row(val role: String, var text: String, val call: String = "")
-        val rows = mutableListOf<Row>()
+        val rows = mutableListOf<Pair<String, String>>()
         for (line in lines) {
             val m = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
-            when (m.str("role")) {
-                "user" -> rows += Row("user", text(m["content"]))
-                "assistant" -> {
-                    text(m["content"]).takeIf { it.isNotBlank() }?.let { rows += Row("assistant", it) }
-                    (m["tool_calls"] as? JsonArray).orEmpty().forEach { c ->
-                        val call = c.jsonObject
-                        val f = call["function"]?.jsonObject
-                        rows += Row("command", command(f?.str("name").orEmpty(), f?.str("arguments").orEmpty()) + OUTPUT, call.str("id").orEmpty())
-                    }
-                }
-                "tool" -> rows.lastOrNull { it.role == "command" && it.call == m.str("tool_call_id") }?.let { it.text += text(m["content"]) }
-            }
-        }
-        return rows.mapIndexed { i, r -> PocketMessage(i + 1, "${i + 1}", r.role, r.text, time, true) }
-    }
-
-    private fun command(tool: String, arguments: String): String {
-        val args = runCatching { Json.parseToJsonElement(arguments).jsonObject }.getOrNull()
-        val line = args?.str("command")?.takeIf { it.isNotBlank() } ?: args?.str("input")?.let { "(input) $it" }
-        return if (tool == "terminal" && line != null) line else "$tool $arguments".trim()
+            val role = m.str("role")
+            if (role == "user" || role == "assistant") text(m["content"]).takeIf { it.isNotBlank() }?.let { rows += role to it }        }
+        return rows.mapIndexed { i, (role, text) -> PocketMessage(i + 1, "${i + 1}", role, text, time, true) }
     }
 
     private fun text(content: kotlinx.serialization.json.JsonElement?): String = when (content) {
         is JsonPrimitive -> content.contentOrNull.orEmpty()
-        is JsonArray -> content.mapNotNull { (it as? JsonObject)?.str("text") }.joinToString("\n")
+        is JsonArray -> content.mapNotNull { (it as? JsonObject)?.str("text")?.takeUnless { t -> NOTE.containsMatchIn(t) } }.joinToString("\n")
         else -> ""
     }
 
@@ -201,7 +185,7 @@ class A0LiteService : Service() {
                 return
             }
             "state" -> if (text.isNotBlank()) doing = text else return
-            "tool" -> doing = "Running: $text"
+            "tool" -> doing = RUNNING
             "ask" -> doing = "A command waits for your answer. Open the app to allow or deny it."
             "asked" -> doing = "Thinking"
             else -> return
@@ -252,6 +236,8 @@ class A0LiteService : Service() {
 
     companion object {
         const val EXTRA_CHAT = "chat"
+        /** R8: what the notification and the chat's working row say while a command runs; the command is not shown. */
+        const val RUNNING = "Running a command"
         const val ACTION_STOP = "io.github.king0james0.a0pocket.lite.STOP"
         const val NOTIFICATION_ID = 8
         private const val RUN = "io.github.king0james0.a0pocket.lite.RUN"

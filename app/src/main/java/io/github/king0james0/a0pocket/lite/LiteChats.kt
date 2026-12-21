@@ -260,7 +260,7 @@ object LiteLink {
 
     /**
      * Passes the bridge's events to [store] in the shapes of the server's live socket (ChatStore.onEvent): the reply
-     * streams into a bubble, "Thinking" and each command go to the working row, and the chat is read again from
+     * streams into a bubble, "Thinking" and "Running a command" go to the working row, and the chat is read again from
      * `messages.jsonl` whenever a message is complete. Runs in [on] so the events keep their order.
      */
     fun relay(store: ChatStore, on: CoroutineScope) = on.launch {
@@ -277,7 +277,8 @@ object LiteLink {
                     val no = live ?: ((store.view(id).value.messages.filter { it.final }.maxOfOrNull { it.no } ?: 0) + 1).also { live = it }
                     event("delta", "no" to no, "text" to text, "message_id" to "live")
                 }
-                "state", "tool" -> if (text.isNotBlank()) event("activity", "heading" to text)
+                "state" -> if (text.isNotBlank()) event("activity", "heading" to text)
+                "tool" -> event("activity", "heading" to A0LiteService.RUNNING)
                 "busy" -> event("state", "running" to (e["running"] as? JsonPrimitive)?.booleanOrNull.let { it == true })
                 "error" -> store.note(id, text)
                 "waiting" -> store.note(id, "A0 Lite cannot reach the model ($text). It keeps trying. Stop ends the turn.")

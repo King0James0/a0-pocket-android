@@ -80,13 +80,12 @@ class A0LiteChatTest {
                 if (ui.onAllNodes(hasContentDescription(d)).fetchSemanticsNodes().isNotEmpty()) throw AssertionError("an A0 Lite chat offers $d")
             tap("Allow")
             see("Thinking"); shot("s8-1-thinking")                       // the working row, while the model reads the output
-            see("$ ls; echo key-lines")                                   // the command row
-            see("marker-a0lite-l3.txt")                                   // with its output
             see("The tool said")                                          // the reply, streamed into a bubble
-            see("Tokens: last reply 266 · this chat 266")                 // L9
-            see("Show all"); shot("s8-2-reply-folded")                   // a long output is folded
+            see("Tokens: last reply 266 · this chat 266"); shot("s8-2-reply")   // L9
+            // R8 (James: "user should only see results"): no command row (the stub's reply quotes the output itself)
+            for (hidden in listOf("ls; echo key-lines", "Show all"))
+                if (shown(hidden)) throw AssertionError("the chat shows \"$hidden\"")
             if (shown("1969")) throw AssertionError("the day line shows time 0")
-            tap("Show all"); see("Show less"); shot("s8-3-output-open")
 
             say("fail please")
             see("the stub refused this"); shot("s8-4-error")             // an error as a sentence

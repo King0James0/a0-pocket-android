@@ -64,8 +64,8 @@ class A0LiteTest {
         assertTrue("the chat is saved in the app's folder", File(chat, "meta.json").isFile && File(chat, "messages.jsonl").isFile)
         assertTrue("the session socket is in the app's folder", File(A0Lite.run(app), "$id.sock").exists())
         val shown = LiteBackend.history(id).messages
-        assertEquals("the chat as bubbles", listOf("user", "command", "assistant"), shown.map { it.role })
-        assertTrue("the command bubble has the listing", "marker-a0lite-l2.txt" in shown[1].content)
+        assertEquals("the chat as bubbles, no command (R8)", listOf("user", "assistant"), shown.map { it.role })
+        assertTrue("the reply (which quotes the output) is the second bubble", shown[1].content.startsWith("The tool said"))
         assertTrue("the list shows the chat", LiteLink.chats().any { it.id == id && it.name == "list the files here" })
     }
 
