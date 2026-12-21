@@ -213,7 +213,8 @@ androidComponents.onVariants { variant ->
         for (abi in pythonPackages.keys) into("python-abi/$abi/lib/python3.14") {
             from(File(pythonUnpacked, "$abi/prefix/lib/python3.14")) { include(pythonPerAbi); exclude(pythonLeftOut) }
         }
-        into("python-app") { from("src/main/python-app", File(pythonUnpacked, "a0lite.sha256")) }
+        // a test on the build PC leaves python-app/__pycache__ (with that PC's path inside); it never ships (2026-12-21)
+        into("python-app") { from("src/main/python-app", File(pythonUnpacked, "a0lite.sha256")); exclude("**/__pycache__/**") }
         into("python-app/a0lite") { from(File(pythonUnpacked, "a0lite/a0lite-$a0liteVersion/a0lite")) }
         // the APK packer unzips a file whose name ends in .gz; python.org's library has none today
         eachFile { if (this.name.endsWith(".gz")) throw GradleException("Python: ${this.path} ends in .gz, which the APK packer changes") }
