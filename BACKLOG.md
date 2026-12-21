@@ -2,7 +2,51 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
-- **PART BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 7, commit 88bfefc (Python 3.14.11 inside the app, started by JNI, checked on the rig emulator), Stage 8, commit 009dfa8 (A0 Lite 0.13.1 runs unedited in the app with one bridge file and chats in the app's bubbles, checked on the rig emulator) and Stage 9, commit b8d9326 (command modes Restricted, Plan only and Unrestricted; token numbers; a long task keeps running in a foreground service with Stop, checked on the rig emulator for 5 minutes in the background with the screen locked) and Stage 10, commits e1d46b6 (the model setup page: Claude, OpenAI, Gemini, Grok or an own server, the key sealed and tested before it is saved) and 95b31d4 (Sign in with ChatGPT: a ChatGPT plan pays for A0 Lite, checked against a stub of OpenAI's documented endpoints on the rig emulator; a real sign-in on a phone is still owed) and Stage 11, commit 0f6cdee (the first-start choice between A0 Lite and Agent Zero, the agreement with its version, the switch in Settings and the app lock, checked on the rig emulator with a throwaway PIN; a fingerprint or face unlock on a phone is still owed), Stage 12, commit da555c2 (the walk over both paths, paired with a throwaway Agent Zero v2.16 in both navigation modes; every new screen at font scale 1.3 in dark; the tour recorded again), release fix R1, commit 0989186 (the ChatGPT sign-in finishes once the app is back in front: Android blocks a background app's network, found on a phone), release fixes found on a phone: R2 bc1cb15 (the terminal's names kept through R8, and tools/check_native_names.py), R3 5bbf4cd (no file or voice button in an A0 Lite chat), R5 6be90ba f496240 cd90533 (python3 in A0 Lite's shell, its pages and the agreement say so), R6 84ebfcb (no Python cache folder in the APK), R7 42f0135 (dollar prices drawn as written), R8 749a4cc (an A0 Lite chat shows the words, not the commands), R9 a5b8b7c (a sent message shows at once))**
+- **OPEN (0.3.1, James 2026-12-21)** **A picture or a file that the A0 Lite agent makes never reaches the
+  screen, and A0 Lite's own picture note shows as a user bubble.** Found by James on his phone after the
+  0.3.0 release: "make me a cat picture" with a ChatGPT plan. The model drew `files/work/cat.png` with
+  Python, then ran A0 Lite's `image` command on it; that command attaches the text part
+  `Image <path>:` and the picture as a USER message (a0lite `plugins/a0lite/image/extensions/image.py:19-20`),
+  and `A0Lite.messages` shows the text part as an orange user bubble (its note filter covers the
+  system-prompt and "The user ran" notes only) and drops the picture. The reply linked
+  `sandbox:/data/data/<app>/files/work/cat.png` (ChatGPT's own file-link form); the app says "This link
+  cannot be opened on the phone". Bar: (1) A0 Lite's `Image <path>:` part is not a user bubble. (2) A
+  picture in A0 Lite's work folder that the agent attached or linked shows in the chat as a picture; any
+  other file it links shows as a row that opens or saves, as server files do (0.3.0 Stage 2). (3) A
+  `sandbox:` or plain path link into the work folder opens that file; a path outside the work folder is
+  refused with a sentence. Checked on the rig emulator with a stub model that makes and links a PNG and a
+  text file, and once by James on his phone.
+- **OPEN (0.3.1, James 2026-12-21)** **An A0 Lite chat cannot take a photo, a video, a voice note, a
+  picture or a file from the user.** 0.3.0 hides these buttons in A0 Lite chats (R3, 5bbf4cd): they led to
+  "A0 Lite on the phone cannot take files yet". James: "agent zero can add photos and files. take a photo,
+  record a video and record audio." Bar: the A0 Lite chat has the server chat's "+" menu (Take a photo,
+  Record a video, Photos, Files) and the voice button. A file lands in A0 Lite's work folder and the
+  message names its path; a picture also goes to the model as a picture (A0 Lite's `image` path), and the
+  app says so when the chosen model cannot see pictures. A video: Gemini takes the file; for other
+  providers the app sends still frames plus the sound as text (the plan picks how). A voice note: speech
+  to text on the phone or at the provider (the plan picks; any cost is named before use). Checked on the
+  rig emulator for each kind, and by James on his phone.
+- **OPEN (0.3.1, James 2026-12-21)** **The A0 Lite model cannot search the web.** A0 Lite 0.13.1 has one
+  tool (the terminal); on the phone the model reaches the web only through Python's standard library.
+  OpenAI's Responses API can search the web on the server side when the request turns it on, and nothing
+  opens on the phone (James: "I want everything done on the a0-pocket app, no pop-ups"). Bar: with OpenAI
+  (key or ChatGPT plan) the model's own web search is on and a price question is answered with sources;
+  Claude and Gemini are checked for the same, each documented choice named in the plan. Checked against a
+  stub and once by James.
+- **OPEN (0.3.2, James 2026-12-21, his pick "A")** **A0 Lite has no memory across chats and cannot read
+  PDF or Office files**, which Agent Zero v2.16 does (`plugins/_memory`, `tools/document_query.py`,
+  `plugins/_office`). Helper agents (`tools/call_subordinate.py`) and the browser (`plugins/_browser`) come
+  later. Bar: written in the 0.3.2 plan.
+- **OPEN (R4, not reproduced)** **On James's phone (0.3.0 release build 1, 2026-12-21) a voice note
+  recorded on while the app was minimized, but after Stop it was not placed in the chat.** Not seen on the
+  rig emulator (VoiceServiceTest OK in every run). Bar: reproduced on a phone with the logcat lines of
+  `VoiceService`, then a guard test RED before the fix.
+- **OPEN (test flake)** **PythonSelfTest fails on its network line only:** `https` to
+  `expired.badssl.com` is refused by that site, so the "a bad certificate is refused" check cannot tell a
+  refusal by the site from a refusal by Python's certificate check. Bar: the check uses a local TLS server
+  with an expired throwaway certificate, so it needs no outside site.
+
+- **RELEASED 2026-12-21 in v0.3.0 (tag on 29dabc6); the two phone checks it owed were done by James on his phone on 2026-12-21 (a real Sign in with ChatGPT on a free, then a paid plan, and the fingerprint unlock). BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 7, commit 88bfefc (Python 3.14.11 inside the app, started by JNI, checked on the rig emulator), Stage 8, commit 009dfa8 (A0 Lite 0.13.1 runs unedited in the app with one bridge file and chats in the app's bubbles, checked on the rig emulator) and Stage 9, commit b8d9326 (command modes Restricted, Plan only and Unrestricted; token numbers; a long task keeps running in a foreground service with Stop, checked on the rig emulator for 5 minutes in the background with the screen locked) and Stage 10, commits e1d46b6 (the model setup page: Claude, OpenAI, Gemini, Grok or an own server, the key sealed and tested before it is saved) and 95b31d4 (Sign in with ChatGPT: a ChatGPT plan pays for A0 Lite, checked against a stub of OpenAI's documented endpoints on the rig emulator; a real sign-in on a phone is still owed) and Stage 11, commit 0f6cdee (the first-start choice between A0 Lite and Agent Zero, the agreement with its version, the switch in Settings and the app lock, checked on the rig emulator with a throwaway PIN; a fingerprint or face unlock on a phone is still owed), Stage 12, commit da555c2 (the walk over both paths, paired with a throwaway Agent Zero v2.16 in both navigation modes; every new screen at font scale 1.3 in dark; the tour recorded again), release fix R1, commit 0989186 (the ChatGPT sign-in finishes once the app is back in front: Android blocks a background app's network, found on a phone), release fixes found on a phone: R2 bc1cb15 (the terminal's names kept through R8, and tools/check_native_names.py), R3 5bbf4cd (no file or voice button in an A0 Lite chat), R5 6be90ba f496240 cd90533 (python3 in A0 Lite's shell, its pages and the agreement say so), R6 84ebfcb (no Python cache folder in the APK), R7 42f0135 (dollar prices drawn as written), R8 749a4cc (an A0 Lite chat shows the words, not the commands), R9 a5b8b7c (a sent message shows at once))**
   **The app cannot run an agent on the phone itself; it needs an Agent Zero server (future feature).**
   James, 2026-12-17: he wants the app to run the A0 Lite harness (`agent0ai/a0lite`) on the phone and
   point it at a model from anywhere. Read on 2026-12-17: A0 Lite 0.10.0 has the MIT licence, needs Python
@@ -19,7 +63,7 @@ Known gaps, each with the bar that closes it. Newest first.
   Checked once on the emulator with no server, against a throwaway chat-completions endpoint: a question
   gets a reply, and "list the files here" runs and shows a listing.
 
-- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 6, commits 632815f (select and copy) and 9dc35aa (the real terminal, termlib 0.1.0) (checked on the rig emulator against a throwaway SSH host; a real-phone check is still to do)** **The terminal cannot select or copy text, and it is a plain text view, not a real terminal.** James,
+- **RELEASED 2026-12-21 in v0.3.0 (tag on 29dabc6); the real-phone check was done by James on 2026-12-21 after fix R2. BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 6, commits 632815f (select and copy) and 9dc35aa (the real terminal, termlib 0.1.0) (checked on the rig emulator against a throwaway SSH host; a real-phone check is still to do)** **The terminal cannot select or copy text, and it is a plain text view, not a real terminal.** James,
   2026-12-13: in the terminal he cannot highlight and copy any text; he wants a better, richer terminal.
   Cause, found in the code (2026-12-13): `ConnectedView` (`ui/terminal/TerminalScreen.kt`) shows the
   scrollback in one plain `Text` with no `SelectionContainer`, so a long press does nothing. The
@@ -37,7 +81,7 @@ Known gaps, each with the bar that closes it. Newest first.
   and the size is kept. (5) A web link in the output opens in the browser on a tap. Checked once on the
   emulator against a throwaway SSH host: select and copy a line, paste it back, `ls --color` shows
   colors, vim opens and quits with Esc `:q`, htop draws and resizes on rotation, Ctrl-C stops `sleep 100`.
-- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 2, commits 7e4eac6 and bf8b961** **Files that Agent Zero sends do not show, and its file links do nothing.** James, 2026-12-10, on the
+- **RELEASED 2026-12-21 in v0.3.0 (tag on 29dabc6). BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 2, commits 7e4eac6 and bf8b961** **Files that Agent Zero sends do not show, and its file links do nothing.** James, 2026-12-10, on the
   phone: he cannot see the attachments, and a tap on a link in a reply does not show what it points to.
   Agent Zero sends a file to the user as a link in the reply text, not as an attachment: `file://<path>`,
   `img://<path>`, or a bare path such as `/a0/usr/workdir/report.pdf`. Its web UI turns these into a
@@ -55,7 +99,7 @@ Known gaps, each with the bar that closes it. Newest first.
   and opens full screen, as `Picture` does. (4) A web link still opens in the browser; any other link
   shows its target in a short message, so a tap never does nothing. Checked once on the emulator with one
   reply that holds a PDF as `file://`, a picture as `img://`, a bare path and a web link.
-- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 4, commit de135ed** **The app has no projects.** Agent Zero (build of 2026-11-17) ships a built-in plugin, Sidebar Folders
+- **RELEASED 2026-12-21 in v0.3.0 (tag on 29dabc6; plugin v0.3.0 on d426413). BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 4, commit de135ed** **The app has no projects.** Agent Zero (build of 2026-11-17) ships a built-in plugin, Sidebar Folders
   (`plugins/_sidebar_folders`, "Organize chats and tasks by project"). Its sidebar shows each project as a
   folder with the project title, and the project's chats nest under it. A0 Pocket shows a project's chats
   as plain chats in one flat list (seen on a real phone, 2026-12-08). The app also cannot make a
@@ -69,13 +113,13 @@ Known gaps, each with the bar that closes it. Newest first.
   the chat in that project. Checked by a door test of the routes, and once on the emulator against a
   server with one project and two of its chats: the folder shows its title, both chats nest under it,
   and a new project and a chat made in it from the phone show the same way in the Agent Zero web UI.
-- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **A chat has no "go to the bottom" button.** In a long chat, the user scrolls up to read, and then must
+- **RELEASED 2026-12-21 in v0.3.0 (tag on 29dabc6). BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **A chat has no "go to the bottom" button.** In a long chat, the user scrolls up to read, and then must
   swipe many times to get back to the newest message. `ChatThreadScreen` (`ui/chats/ChatThreadScreen.kt`)
   scrolls to the end only when a new row comes in. Bar: when the list is not at its last row, a round
   down-arrow button shows above the composer, at the center. One press scrolls to the last row, and the
   button then hides. At the last row the button does not show. It has a content description for
   TalkBack. This is checked once on the emulator with a chat longer than two screens.
-- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 5, commit 266129a (checked on the rig emulator; a real-phone check is still to do)** **A voice recording records silence when the app is minimized or the screen locks.** Tests on a real
+- **RELEASED 2026-12-21 in v0.3.0 (tag on 29dabc6). Real phone, James 2026-12-21: the recording went on while the app was minimized, but once the note was not placed in the chat after Stop (R4); not reproduced on the rig, see the R4 entry above. BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 5, commit 266129a (checked on the rig emulator; a real-phone check is still to do)** **A voice recording records silence when the app is minimized or the screen locks.** Tests on a real
   phone, 2026-12-07: the file keeps growing, but after the minimize the sound drops to about -87 dB
   (the room is about -55 dB), or to pure silence. The cause: `VoiceRecorder` (`chat/VoiceRecorder.kt`)
   runs `MediaRecorder` from the screen only. The app has no foreground service and no
@@ -88,11 +132,11 @@ Known gaps, each with the bar that closes it. Newest first.
   with one recording: 5 minutes minimized, then 10 minutes with the screen locked, then Stop from the
   notification (measured: the sound level in every minute stays near the room level, not -87 dB or
   silence, and the file length matches the time recorded).
-- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **The walk does not open the "What is new" list from a chat.** The bell is on the chat screen, the New
+- **RELEASED 2026-12-21 in v0.3.0 (tag on 29dabc6). BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **The walk does not open the "What is new" list from a chat.** The bell is on the chat screen, the New
   chat screen and the Chats list since 0.2.0, but `WalkTest` opens the list from another screen, and its
   comment still says the bell is "not on the chat screens". Bar: the walk opens the list from a chat, and
   the comment is true.
-- **BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **The Settings server buttons get new names.** James, 2026-12-17: "Forget this server" becomes
+- **RELEASED 2026-12-21 in v0.3.0 (tag on 29dabc6). BUILT 2026-12-20 in a0-pocket 0.3.0 Stage 1, commit 5685114** **The Settings server buttons get new names.** James, 2026-12-17: "Forget this server" becomes
   "Disconnect", and "Read again" becomes "Refresh". "Forget this server" also wraps to
   two lines at font scale 1.3 (seen on the emulator, 2026-12-03); the shorter word must end that. What the
   buttons do stays the same. Bar: the button, the box title ("Disconnect?") and its confirm button say
