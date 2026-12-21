@@ -3,18 +3,23 @@ package io.github.king0james0.a0pocket
 import android.graphics.Bitmap
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.lite.A0Lite
+import io.github.king0james0.a0pocket.lite.LiteModel
+import io.github.king0james0.a0pocket.ui.settings.LiteModelText
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -103,6 +108,64 @@ class A0LiteChatTest {
             settle()
             see("Unrestricted is on."); shot("s9-3-unrestricted-amber")
             if (ConfigManager.commandMode != ConfigManager.CommandMode.FREE) throw AssertionError("Unrestricted did not turn on")
+        }
+    }
+
+    /** L5 on the real page: the http refusal, a refused key, PASS, Save, Reset (keeps nothing) and Remove key. */
+    @Test fun theModelPageTestsSavesResetsAndRemoves() {
+        val http = LiteModel.http
+        val base = LiteModel.base
+        LiteModel.http = stub.client()
+        LiteModel.base = { stub.url }
+        LiteModel.clear()
+        ConfigManager.liteMode = true
+        fun field(label: String) = ui.onNode(hasSetTextAction() and hasText(label, substring = label == "API key"))
+        // a button by its exact words, scrolled into view first: the open keyboard covers the page's buttons
+        fun press(text: String) { settle(); ui.onNodeWithText(text).performScrollTo().performClick() }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                see("Message")
+                ui.onNodeWithContentDescription("Open chats").performClick()
+                tap("Settings")
+                see("No model is set. A0 Lite on this phone needs one.")
+                tap("Set up the model")
+                see("No model is set. A0 Lite needs one.")
+                see(LiteModelText.COST)                                       // L9: a key spends real money
+                see("Claude Max, Ultra and Team plans include monthly API credits")
+                tap("Gemini"); see("Google AI Pro and Ultra plans include monthly Google Cloud credits")
+
+                press("Own server")
+                settle(); field("Address").performTextInput("http://llm.example.com/v1")
+                see(LiteModel.HTTP_REFUSED); shot("s10-1-http-refused")
+                press("Test"); Thread.sleep(2_000)
+                if (shown("PASS") || stub.heads.isNotEmpty()) throw AssertionError("an http:// address was tested")
+
+                press("Claude")
+                settle(); field("API key").performTextInput(StubModel.BAD_KEY)
+                press("Test"); see("Claude refused the key (401): the stub refused this key"); shot("s10-2-refused")
+                press("Save"); see("Press Test first.")
+                if (LiteModel.saved.value != null) throw AssertionError("Save kept a key that did not pass")
+
+                settle(); field("API key").performTextClearance(); field("API key").performTextInput(StubModel.PLANTED)
+                press("Test"); see("PASS: Claude answered. Model: stub-1."); shot("s10-3-pass")
+                press("Save"); see("Saved. A0 Lite uses stub-1 from Claude."); see("In use: Claude, stub-1."); shot("s10-4-saved")
+                val kept = LiteModel.Choice(LiteModel.Kind.CLAUDE, stub.url, "stub-1", StubModel.PLANTED)
+                if (LiteModel.saved.value != kept) throw AssertionError("kept ${LiteModel.saved.value?.copy(key = "...")}")
+                if (shown(StubModel.PLANTED)) throw AssertionError("the key shows on the page")
+
+                settle(); field("Model").performTextClearance(); field("Model").performTextInput("typed-but-not-saved")
+                press("Reset")
+                waitFor("Reset emptied the model field", 5_000) { !shown("typed-but-not-saved") }
+                if (LiteModel.saved.value != kept) throw AssertionError("Reset changed what is kept")
+
+                press("Remove key"); see("The key is removed. A0 Lite has no model now."); see("No model is set. A0 Lite needs one.")
+                shot("s10-5-removed")
+                if (LiteModel.saved.value != null) throw AssertionError("Remove key kept the model")
+            }
+        } finally {
+            LiteModel.clear()
+            LiteModel.http = http
+            LiteModel.base = base
         }
     }
 }

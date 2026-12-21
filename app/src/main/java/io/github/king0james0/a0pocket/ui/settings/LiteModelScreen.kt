@@ -1,0 +1,190 @@
+package io.github.king0james0.a0pocket.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.king0james0.a0pocket.lite.LiteLink
+import io.github.king0james0.a0pocket.lite.LiteModel
+import io.github.king0james0.a0pocket.lite.LiteModel.Kind
+import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
+import io.github.king0james0.a0pocket.ui.components.PocketButton
+import io.github.king0james0.a0pocket.ui.components.PocketCard
+import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
+import kotlinx.coroutines.launch
+
+/** The words of the setup page that are not in the code's logic: where a key comes from, and the plan credits. */
+object LiteModelText {
+    const val COST = "An API key spends real money at your provider. The app shows the tokens used. Your provider's bill is the truth."
+
+    /** The plan-credit steps as the providers' own pages gave them on 2026-12-20 (PROGRESS, Stage 10 L3). */
+    fun hint(kind: Kind): String = when (kind) {
+        Kind.CLAUDE -> "Make a key at platform.claude.com. Claude Max, Ultra and Team plans include monthly API credits: " +
+            "on claude.ai in a web browser, open Settings > Billing and link a Claude Console organization in the API " +
+            "credits section. Then make the key in that organization."
+        Kind.OPENAI -> "Make a key at platform.openai.com."
+        Kind.GEMINI -> "Make a key at aistudio.google.com. Google AI Pro and Ultra plans include monthly Google Cloud " +
+            "credits for the Gemini API: in AI Studio, set up prepaid billing (a first deposit, usually \$5), then apply " +
+            "the credits on your Google Developer Program benefits page."
+        Kind.GROK -> "Make a key at console.x.ai."
+        Kind.OWN -> "A server that speaks OpenAI's chat-completions API (vLLM, llama.cpp, LM Studio, Ollama and others), " +
+            "reached by an https:// address. A key is needed only if your server asks for one."
+    }
+}
+
+/**
+ * L5: the model A0 Lite uses. "Test" asks the provider for its list of models (no tokens spent) and shows PASS or the
+ * provider's own error; "Save" keeps the choice sealed (only after a PASS); "Reset" clears what was typed and keeps
+ * nothing; "Remove key" deletes the kept choice.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun LiteModelScreen(onBack: () -> Unit) {
+    val saved by LiteModel.saved.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf(saved?.kind ?: Kind.CLAUDE) }
+    var address by remember { mutableStateOf(saved?.takeIf { it.kind == Kind.OWN }?.url.orEmpty()) }
+    var key by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf(saved?.model.orEmpty()) }
+    var found by remember { mutableStateOf(emptyList<String>()) }
+    var listOpen by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }     // PASS or not, and the sentence
+    var passed by remember { mutableStateOf<Triple<Kind, String, String>?>(null) } // what the last PASS tested
+    var testing by remember { mutableStateOf(false) }
+
+    val keptKey = saved?.takeIf { it.kind == kind }?.key
+    val keyboard = LocalSoftwareKeyboardController.current       // closed by Test and Save: it hid their result line
+    fun keyInUse() = key.trim().ifEmpty { keptKey.orEmpty() }
+
+    fun test() {
+        keyboard?.hide()
+        val url = LiteModel.address(kind, address).getOrElse { result = false to it.message.orEmpty(); return }
+        val k = keyInUse()
+        if (k.isEmpty() && kind != Kind.OWN) { result = false to "Paste the API key from ${kind.label}."; return }
+        val k0 = kind
+        testing = true
+        result = null
+        scope.launch {
+            runCatching { LiteModel.models(k0, url, k) }.onSuccess { list ->
+                found = list
+                if (model.isBlank() && list.size == 1) model = list[0]
+                val m = model.trim()
+                passed = Triple(k0, url, k)
+                result = when {
+                    m.isNotEmpty() && m in list -> true to "PASS: ${k0.label} answered. Model: $m."
+                    m.isNotEmpty() -> true to "PASS: ${k0.label} answered, but its list has no model named $m. Choose one below, or keep it if you know it is right."
+                    list.isEmpty() -> true to "PASS: ${k0.label} answered, with an empty model list. Type the model's name."
+                    else -> true to "PASS: ${k0.label} answered and offers ${list.size} models. Choose one below."
+                }
+            }.onFailure {
+                passed = null
+                result = false to LiteModel.problem(k0, url, it)
+            }
+            testing = false
+        }
+    }
+
+    fun save() {
+        keyboard?.hide()
+        val url = LiteModel.address(kind, address).getOrElse { result = false to it.message.orEmpty(); return }
+        val k = keyInUse()
+        when {
+            passed != Triple(kind, url, k) -> result = false to "Press Test first. Save keeps only what passed the test."
+            model.isBlank() -> result = false to "Choose a model first."
+            else -> {
+                LiteModel.save(LiteModel.Choice(kind, url, model.trim(), k))
+                key = ""
+                result = true to "Saved. A0 Lite uses ${model.trim()} from ${kind.label}."
+                scope.launch { runCatching { LiteLink.restart() } }
+            }
+        }
+    }
+
+    A0PocketScaffold(title = "Model for A0 Lite", onBack = onBack) { pad ->
+        Column(
+            Modifier.fillMaxSize().padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            PocketCard(Modifier.fillMaxWidth()) {
+                Text(saved?.let { "In use: ${it.kind.label}, ${it.model}." } ?: "No model is set. A0 Lite needs one.",
+                    color = A0PocketColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text("A0 Lite on this phone sends your chat to the model you choose here.",
+                    color = A0PocketColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Kind.entries.forEach { k ->
+                        FilterChip(selected = kind == k, label = { Text(k.label, maxLines = 1, softWrap = false) },
+                            onClick = { if (k != kind) { kind = k; found = emptyList(); result = null; passed = null; model = saved?.takeIf { it.kind == k }?.model.orEmpty() } })
+                    }
+                }
+                Text(LiteModelText.hint(kind), color = A0PocketColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+                if (kind == Kind.OWN) {
+                    OutlinedTextField(value = address, onValueChange = { address = it; passed = null }, singleLine = true,
+                        label = { Text("Address") }, placeholder = { Text("https://host/v1") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                    if (address.trim().startsWith("http://", ignoreCase = true))
+                        Text(LiteModel.HTTP_REFUSED, color = A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                }
+                OutlinedTextField(value = key, onValueChange = { key = it; passed = null }, singleLine = true,
+                    label = { Text(if (kind == Kind.OWN) "API key (if your server needs one)" else "API key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                if (keptKey != null) Text("A key is kept for ${kind.label}. Leave this empty to use it.",
+                    color = A0PocketColors.TextSecondary, fontSize = 12.sp)
+                OutlinedTextField(value = model, onValueChange = { model = it }, singleLine = true, label = { Text("Model") },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                if (found.isNotEmpty()) Box {
+                    TextButton(onClick = { listOpen = true }) { Text("Choose from the list (${found.size})") }
+                    DropdownMenu(expanded = listOpen, onDismissRequest = { listOpen = false }) {
+                        found.forEach { m -> DropdownMenuItem(text = { Text(m) }, onClick = { model = m; listOpen = false }) }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PocketButton(text = if (testing) "Testing..." else "Test", onClick = { if (!testing) test() }, modifier = Modifier.weight(1f))
+                    PocketButton(text = "Save", onClick = { if (!testing) save() }, modifier = Modifier.weight(1f))
+                    PocketButton(text = "Reset", quiet = true, modifier = Modifier.weight(1f), onClick = {
+                        address = ""; key = ""; model = ""; found = emptyList(); result = null; passed = null
+                    })
+                }
+                result?.let { (ok, text) ->
+                    Text(text, color = if (ok) A0PocketColors.Success else A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                }
+                if (saved != null) PocketButton(text = "Remove key", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+                    LiteModel.clear()
+                    key = ""; passed = null
+                    result = true to "The key is removed. A0 Lite has no model now."
+                    scope.launch { runCatching { LiteLink.restart() } }
+                })
+            }
+            Text(LiteModelText.COST, color = A0PocketColors.TextPrimary, fontSize = 13.sp)
+        }
+    }
+}

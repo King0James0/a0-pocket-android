@@ -174,6 +174,9 @@ object LiteLink {
         }
     }
 
+    /** L5: a new model or key holds from A0 Lite's next start, so the open chat's process ends now; the next message opens it again. */
+    suspend fun restart() = lock.withLock { withContext(Dispatchers.IO) { end() } }
+
     /** The saved chats, latest first. */
     fun chats(): List<PocketChat> = A0Lite.chats(app).listFiles().orEmpty().filter { File(it, "meta.json").isFile }.map { dir ->
         val meta = runCatching { Json.parseToJsonElement(File(dir, "meta.json").readText()).jsonObject }.getOrNull()

@@ -1,0 +1,92 @@
+package io.github.king0james0.a0pocket.lite
+
+import io.github.king0james0.a0pocket.lite.LiteModel.Choice
+import io.github.king0james0.a0pocket.lite.LiteModel.Kind
+import io.github.king0james0.a0pocket.pairing.MemoryPrefs
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.net.UnknownHostException
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+
+/** L5 on the JVM: the kept choice, the config A0 Lite gets, the http refusal, and what "Test" reads and says. */
+class LiteModelTest {
+    private val file = MemoryPrefs()
+    private var key: SecretKey? = null
+
+    @Before fun on() {
+        LiteModel.secret = { key ?: KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { key = it } }
+        LiteModel.dropSecret = { key = null }
+        LiteModel.init(file)
+    }
+
+    @Test
+    fun aSavedChoiceComesBackSealedAndRemoveKeyDropsIt() {
+        val c = Choice(Kind.CLAUDE, Kind.CLAUDE.url, "claude-test", "sk-ant-planted-1234")
+        LiteModel.save(c)
+        val sealed = file.values.values.single() as String
+        assertTrue("sealed, not plain", "planted" !in sealed && "claude-test" !in sealed)
+        LiteModel.init(file)                                       // a cold start
+        assertEquals(c, LiteModel.saved.value)
+        LiteModel.clear()
+        LiteModel.init(file)
+        assertNull(LiteModel.saved.value)
+        assertNull("its Keystore key went too", key)
+    }
+
+    @Test
+    fun theConfigNamesProviderModelAndAddressButNeverTheKey() {
+        val start = Json.parseToJsonElement("""{"plugins": {"a0lite/codex": false}, "providers": {"openai": {"title": "OpenAI API"}}}""").jsonObject
+        val openai = LiteModel.configure(start, Choice(Kind.OPENAI, "https://api.openai.com/v1", "gpt-test", "sk-planted"))
+        assertEquals("openai", openai.s("provider"))
+        assertEquals("gpt-test", openai.s("model"))
+        val entry = openai["providers"]!!.jsonObject["openai"]!!.jsonObject
+        assertEquals("responses", entry.s("api"))                 // P-1 = A
+        assertEquals("OpenAI API", entry.s("title"))              // what was there stays
+        assertEquals(false.toString(), openai["plugins"]!!.jsonObject["a0lite/codex"].toString())
+        assertTrue("planted" !in openai.toString())
+        val own = LiteModel.configure(JsonObject(emptyMap()), Choice(Kind.OWN, "https://llm.example.com/v1", "m", ""))
+        assertEquals("https://llm.example.com/v1", own["providers"]!!.jsonObject["own"]!!.jsonObject.s("url"))
+        assertEquals("OWN_API_KEY", Kind.OWN.variable)
+        assertEquals("ANTHROPIC_API_KEY", Kind.CLAUDE.variable)
+    }
+
+    @Test
+    fun anOwnServerIsHttpsOnlyWithTheFixSentence() {
+        assertEquals(LiteModel.HTTP_REFUSED, LiteModel.address(Kind.OWN, "http://llm.example.com:8000/v1").exceptionOrNull()?.message)
+        assertEquals("https://llm.example.com/v1", LiteModel.address(Kind.OWN, "llm.example.com/v1/").getOrThrow())
+        assertTrue(LiteModel.address(Kind.OWN, " ").isFailure)
+        assertEquals(Kind.GROK.url, LiteModel.address(Kind.GROK, "http://ignored").getOrThrow())
+    }
+
+    @Test
+    fun pythonRefusesWithTheSameSentence() {
+        val pocket = File("src/main/python-app/pocket.py").readText()
+        val python = Regex("""HTTP = \("(.*?)"\s*#[^\n]*\n\s*"(.*?)"\)""").find(pocket)!!.groupValues.let { it[1] + it[2] }
+        assertEquals(LiteModel.HTTP_REFUSED, python)
+    }
+
+    @Test
+    fun testReadsEachListShapeAndTheProvidersOwnError() {
+        assertEquals(listOf("a-1", "b-2"), LiteModel.names(Kind.OPENAI, """{"data": [{"id": "b-2"}, {"id": "a-1"}]}"""))
+        val gemini = """{"models": [{"name": "models/g-1", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/embed", "supportedGenerationMethods": ["embedContent"]}]}"""
+        assertEquals(listOf("g-1"), LiteModel.names(Kind.GEMINI, gemini))
+        assertEquals("invalid x-api-key", LiteModel.said("""{"type": "error", "error": {"type": "authentication_error", "message": "invalid x-api-key"}}"""))
+        assertEquals("Incorrect API key", LiteModel.said("""{"error": "Incorrect API key"}"""))
+        assertEquals("Claude refused the key (401): invalid x-api-key Check the key.",
+            LiteModel.problem(Kind.CLAUDE, Kind.CLAUDE.url, LiteModel.Refused(401, "invalid x-api-key")))
+        assertEquals("The phone could not reach api.x.ai. Check the address and the phone's network.",
+            LiteModel.problem(Kind.GROK, Kind.GROK.url, UnknownHostException("api.x.ai")))
+    }
+
+    private fun JsonObject.s(k: String) = this[k]?.jsonPrimitive?.content
+}

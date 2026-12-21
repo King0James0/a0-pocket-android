@@ -1,10 +1,12 @@
-"""A0 Pocket's bridge: the ONE file between A0 Lite and the Android app. A0 Lite's own files stay as released.
+"""A0 Pocket's bridge: the ONE file between A0 Lite and the Android app (responses.py beside it only adds OpenAI's
+Responses API as a way to talk to a model). A0 Lite's own files stay as released.
 
 The app copies it to A0 Lite's personal config root (`config/.a0lite/extensions/`), so A0 Lite loads it as an
 extension. It keeps A0 Lite's session folder in the app's own folder (an app has no /tmp), gives the terminal tool
 Android's shell without any variable that holds a key, reads the user's messages from the app instead of a terminal,
 and answers the app's `{"type": "pocket"}` messages on A0 Lite's own session socket with the events of each turn.
-Before any tool runs, the app's command mode decides: ask the user, run nothing, or run.
+Before any tool runs, the app's command mode decides: ask the user, run nothing, or run. No request goes to a model
+address that is not https.
 """
 
 import asyncio
@@ -21,6 +23,9 @@ SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these 
 MODES = ("ask", "plan", "free")  # the app's Restricted, Plan only, Unrestricted
 DENIED = "The user said no to this command. It did not run. Do not run it again unless the user asks for it."
 PLANNED = "Plan only is on: this command did not run, and no command will. Say what you would run and why."
+HTTP = ("This address starts with http://. A0 Pocket needs https://. "  # the app's LiteModel.HTTP_REFUSED, word for word
+        "Put your model server behind HTTPS: Tailscale's HTTPS, or a reverse proxy that has a certificate.")
+UNSET_MODEL = "No model is set. Open Settings, then \"Model for A0 Lite\", and choose one."
 
 HOOKS: list[str] = []  # every A0 Lite function this file hooks; `missing()` checks each against the pinned release
 listener = None  # how to answer the app's open connection
@@ -174,7 +179,15 @@ def waiting(call: Call) -> None:
 
 @on(before, "core.ui.fail")
 def failed(call: Call) -> None:
-    emit("error", text=str(call.args[0]))
+    text = str(call.args[0])
+    emit("error", text=UNSET_MODEL if text.startswith("No model is set") else text)  # A0 Lite's own sentence names its /model
+
+
+@on(before, "extensions.llm.fetch")
+def https_only(call: Call) -> None:
+    """A model address is https or nothing goes out (house rule 28), whatever the config file says."""
+    if not call.args[0].url.lower().startswith("https://"):
+        call.exception = RuntimeError(HTTP)
 
 
 @on(after, "extensions.terminal.spawn")

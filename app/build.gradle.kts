@@ -45,7 +45,8 @@ val pythonPackages = mapOf(
 val pythonUnpacked = layout.buildDirectory.dir("python").get().asFile
 fun pythonTarball(triplet: String) = File(gradle.gradleUserHomeDir, "a0pocket-python/python-$pythonVersion-$triplet.tar.gz")
 // A0 Lite: ONE release, pinned by its tag and the SHA-256 of GitHub's archive of that tag; its files go into the APK
-// as released, and the app adds only its own bridge (src/main/python-app/pocket.py).
+// as released, and the app adds only its own extensions (src/main/python-app: pocket.py, the bridge, and
+// responses.py, OpenAI's Responses API).
 val a0liteVersion = "0.13.1"
 val a0liteTarball = File(gradle.gradleUserHomeDir, "a0pocket-python/a0lite-$a0liteVersion.tar.gz")
 val pinnedDownloads = pythonPackages.values.map { (triplet, pinned) ->

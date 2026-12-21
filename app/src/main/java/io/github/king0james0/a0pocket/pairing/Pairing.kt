@@ -37,13 +37,13 @@ object Pairing {
         Target(url, code(o["code"]?.jsonPrimitive?.content.orEmpty()).getOrThrow())
     }
 
-    /** A typed address: https only. No scheme gets `https://`. A trailing `/` goes. */
-    fun url(typed: String): Result<String> = runCatching {
+    /** A typed address: https only ([http] says why). No scheme gets `https://`. A trailing `/` goes. */
+    fun url(typed: String, http: String = HTTP_REFUSED): Result<String> = runCatching {
         val t = typed.trim().trimEnd('/')
         if (t.isEmpty()) throw Refused("Type the address from the A0 Pocket page.")
         val full = if ("://" in t) t else "https://$t"
         val u = runCatching { URI(full) }.getOrNull() ?: throw Refused("This address is not valid.")
-        if (!u.scheme.equals("https", ignoreCase = true)) throw Refused(HTTP_REFUSED)
+        if (!u.scheme.equals("https", ignoreCase = true)) throw Refused(http)
         if (u.host.isNullOrEmpty()) throw Refused("This address has no server name.")
         if (u.rawQuery != null || u.rawFragment != null) throw Refused("Type only the address, with no ? or # part.")
         full

@@ -7,6 +7,7 @@ import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.lite.A0Lite
 import io.github.king0james0.a0pocket.lite.LiteBackend
 import io.github.king0james0.a0pocket.lite.LiteLink
+import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.python.PythonRuntime
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
@@ -75,8 +76,8 @@ class A0LiteTest {
             .associate { it.relativeTo(tree).invariantSeparatorsPath to sha256(it) }
         assertEquals("A0 Lite's files are byte-equal to the pinned release", pinned, found)
         val extensions = File(A0Lite.root(app), "extensions").listFiles { f -> f.isFile }.orEmpty().map { it.name }
-        assertEquals("the bridge is the only file between A0 Lite and the app", listOf("pocket.py"), extensions)
-        assertEquals("it is the app's own bridge", sha256(File(python, "app/pocket.py")), sha256(File(A0Lite.root(app), "extensions/pocket.py")))
+        assertEquals("the app's two extensions are the only files between A0 Lite and the app", listOf("pocket.py", "responses.py"), extensions.sorted())
+        for (name in extensions) assertEquals("$name is the app's own", sha256(File(python, "app/$name")), sha256(File(A0Lite.root(app), "extensions/$name")))
     }
 
     @Test fun stopEndsATurnAndTheNextOneWorks() = runBlocking {
@@ -138,6 +139,7 @@ suspend fun turn(chat: String?, text: String, during: suspend (List<JsonObject>)
 /** The throwaway model for A0 Lite: its certificate authority (debug builds only), the provider, a test key. Commands run unrestricted. */
 fun setUpLite(app: Context, stub: StubModel, key: String) {
     ConfigManager.commandMode = ConfigManager.CommandMode.FREE
+    LiteModel.clear()                                    // a model kept by the setup page (L5) would win over this config
     File(app.filesDir, A0Lite.TEST_CA).writeText(stub.caPem)
     val root = A0Lite.root(app).apply { mkdirs() }
     File(root, "config.json").writeText("""{"provider": "stub", "model": "stub-1", "providers": {"stub": {"title": "Stub", "url": "${stub.url}"}}}""")

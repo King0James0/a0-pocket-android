@@ -44,6 +44,7 @@ object A0Lite {
     /** Debug builds only: a test's throwaway certificate authority, trusted by Python next to Android's own. */
     const val TEST_CA = "a0lite-test-ca.pem"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
+    private val extensions = listOf("pocket.py", "responses.py")   // the bridge; OpenAI's Responses API (P-1 = A)
 
     fun home(context: Context) = File(context.filesDir, "a0lite")       // A0LITE_HOME: chats, config, the session socket
     fun work(context: Context) = File(context.filesDir, "work")         // the folder the agent works in
@@ -51,14 +52,18 @@ object A0Lite {
     fun run(context: Context) = File(home(context), "run")              // pocket.py moves A0 Lite's session folder here
     fun root(context: Context) = File(home(context), "config/.a0lite")  // A0 Lite's personal config root
 
-    /** Before Python starts, in the process that runs A0 Lite: its folders, the bridge, and the plugins it does not use. */
+    /**
+     * Before Python starts, in the process that runs A0 Lite: its folders, the app's extensions, the plugins it does
+     * not use, and the model set on the setup page (L5), whose key goes only into this process's environment.
+     */
     fun prepare(context: Context, python: File) {
         val root = root(context)
         File(root, "extensions").mkdirs()
         work(context).mkdirs()
-        File(python, "app/pocket.py").copyTo(File(root, "extensions/pocket.py"), overwrite = true)
+        for (name in extensions) File(python, "app/$name").copyTo(File(root, "extensions/$name"), overwrite = true)
         val file = File(root, "config.json")
-        val config = runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
+        var config = runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
+        LiteModel.saved.value?.let { config = LiteModel.configure(config, it); Os.setenv(it.kind.variable, it.key, true) }
         val plugins = (config["plugins"] as? JsonObject).orEmpty() + turnedOff.associateWith { JsonPrimitive(false) }
         file.writeText(JsonObject(config + ("plugins" to JsonObject(plugins))).toString())
         Os.setenv("A0LITE_HOME", home(context).path, true)

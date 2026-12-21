@@ -1,0 +1,176 @@
+package io.github.king0james0.a0pocket.lite
+
+import android.content.Context
+import android.content.SharedPreferences
+import io.github.king0james0.a0pocket.pairing.Pairing
+import io.github.king0james0.a0pocket.util.LogCollector
+import io.github.king0james0.a0pocket.util.Sealed
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+import java.net.URI
+import java.util.concurrent.TimeUnit
+import javax.crypto.SecretKey
+import javax.net.ssl.SSLException
+
+/**
+ * L5: the model A0 Lite uses on this phone. The provider, its address, the model and the key are kept as ONE text
+ * sealed with a Keystore key of their own, in a file out of every backup. A0 Lite gets them in its own process before
+ * Python starts ([A0Lite.prepare]): the address and the model in its config.json, the key only in that process's
+ * environment, which never reaches a command (pocket.py drops every variable named like a key from the shell).
+ */
+object LiteModel {
+    enum class Kind(val id: String, val label: String, val url: String) {
+        CLAUDE("anthropic", "Claude", "https://api.anthropic.com/v1"),          // A0 Lite's bundled plugin a0lite/anthropic
+        OPENAI("openai", "OpenAI", "https://api.openai.com/v1"),                // through responses.py (P-1 = A)
+        GEMINI("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta"),   // the bundled plugin a0lite/gemini
+        GROK("xai", "Grok", "https://api.x.ai/v1"),                             // A0 Lite's own `xai` entry
+        OWN("own", "Own server", "");                                           // any chat-completions server
+
+        /** Where A0 Lite reads the key: `$<NAME>_API_KEY` (its extensions/llm.py). */
+        val variable get() = id.uppercase() + "_API_KEY"
+    }
+
+    data class Choice(val kind: Kind, val url: String, val model: String, val key: String)
+
+    class Refused(val status: Int, val said: String) : Exception("$status $said")
+
+    /** The same sentence as pocket.py's HTTP, which refuses such an address again in Python. */
+    const val HTTP_REFUSED = "This address starts with http://. A0 Pocket needs https://. " +
+        "Put your model server behind HTTPS: Tailscale's HTTPS, or a reverse proxy that has a certificate."
+    /** The `anthropic-version` header of the pinned A0 Lite's a0lite/anthropic plugin, so "Test" asks as it does. */
+    const val ANTHROPIC_VERSION = "2026-10-21"
+
+    private const val FILE = "a0pocket_model"
+    private const val K_SEALED = "sealed"
+    private const val ALIAS = "a0pocket_model"
+    private const val TAG = "LiteModel"
+
+    private var prefs: SharedPreferences? = null
+    /** The sealing key and its removal: Android Keystore on the phone; a JVM unit test gives a plain AES key. */
+    internal var secret: () -> SecretKey = { Sealed.key(ALIAS) }
+    internal var dropSecret: () -> Unit = { Sealed.drop(ALIAS) }
+    /** The address of a named provider: its own; a test gives a stub's. */
+    internal var base: (Kind) -> String = { it.url }
+    internal var http: OkHttpClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
+
+    private val _saved = MutableStateFlow<Choice?>(null)
+    val saved: StateFlow<Choice?> = _saved
+
+    /** At start, in both of the app's processes. */
+    fun init(context: Context) = init(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
+
+    internal fun init(prefs: SharedPreferences) {
+        this.prefs = prefs
+        val sealed = prefs.getString(K_SEALED, null)
+        _saved.value = sealed?.let {
+            runCatching { decode(Sealed.open(it, secret())) }.onFailure {
+                LogCollector.w(TAG, "the kept model could not be opened (${it::class.simpleName}); set it again")
+                clear()
+            }.getOrNull()
+        }
+    }
+
+    fun save(choice: Choice) {
+        check(checkNotNull(prefs).edit().putString(K_SEALED, Sealed.seal(encode(choice), secret())).commit()) { "the model could not be kept" }
+        _saved.value = choice
+    }
+
+    /** "Remove key": the sealed text AND its Keystore key go. */
+    fun clear() {
+        prefs?.edit()?.remove(K_SEALED)?.commit()
+        runCatching { dropSecret() }
+        _saved.value = null
+    }
+
+    /** The address "Test" and A0 Lite use: a named provider's own; for an own server the typed one, https only. */
+    fun address(kind: Kind, typed: String): Result<String> =
+        if (kind != Kind.OWN) Result.success(base(kind))
+        else if (typed.isBlank()) Result.failure(Pairing.Refused("Type your model server's address, like https://host/v1."))
+        else Pairing.url(typed, HTTP_REFUSED)
+
+    /** "Test": the provider's list of models, by ONE GET with the headers A0 Lite sends. No tokens are spent. */
+    suspend fun models(kind: Kind, url: String, key: String): List<String> = withContext(Dispatchers.IO) {
+        val path = when (kind) { Kind.CLAUDE -> "/models?limit=1000"; Kind.GEMINI -> "/models?pageSize=1000"; else -> "/models" }
+        val request = Request.Builder().url(url.trimEnd('/') + path).header("User-Agent", "a0pocket")
+        when {
+            kind == Kind.GEMINI -> request.header("x-goog-api-key", key)
+            key.isNotEmpty() -> request.header("Authorization", "Bearer $key")
+        }
+        if (kind == Kind.CLAUDE) request.header("anthropic-version", ANTHROPIC_VERSION)
+        http.newCall(request.build()).execute().use { r ->
+            val text = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw Refused(r.code, said(text))
+            names(kind, text)
+        }
+    }
+
+    /** The model ids in a model list: `data[].id`, or for Gemini the `models[]` that can generate content. */
+    internal fun names(kind: Kind, text: String): List<String> {
+        val o = Json.parseToJsonElement(text).jsonObject
+        val rows = (o[if (kind == Kind.GEMINI) "models" else "data"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        return if (kind == Kind.GEMINI) rows.filter { r -> (r["supportedGenerationMethods"] as? JsonArray).orEmpty().any { (it as? JsonPrimitive)?.contentOrNull == "generateContent" } }
+            .mapNotNull { r -> r.str("name")?.removePrefix("models/") }.sorted()
+        else rows.mapNotNull { it.str("id") }.sorted()
+    }
+
+    /** What the provider said in its error, in its own words: `error.message`, a plain `error`, or the start of the body. */
+    internal fun said(text: String): String {
+        val o = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
+        val error = o?.get("error")
+        return (error as? JsonObject)?.str("message") ?: (error as? JsonPrimitive)?.contentOrNull ?: o?.str("message") ?: text.take(200).trim()
+    }
+
+    /** The one sentence a person sees after "Test". */
+    fun problem(kind: Kind, url: String, e: Throwable): String {
+        val host = runCatching { URI(url).host }.getOrNull() ?: url
+        return when (e) {
+            is Pairing.Refused -> e.message.orEmpty()
+            is Refused -> when (e.status) {
+                401, 403 -> "${kind.label} refused the key (${e.status}): ${e.said} Check the key."
+                404 -> "${kind.label} answered 404: there is no model list at this address. ${e.said}".trim()
+                429 -> "${kind.label} answered 429: too many requests, or no credit left. ${e.said}".trim()
+                else -> "${kind.label} answered ${e.status}: ${e.said}".trim()
+            }
+            is SSLException -> "The secure connection to $host failed: ${e.message}."
+            is IOException -> "The phone could not reach $host. Check the address and the phone's network."
+            else -> "The test failed: ${e.message ?: e::class.simpleName}."
+        }
+    }
+
+    /** A0 Lite's config.json with this choice: the provider, the model and the provider's address. Never the key. */
+    fun configure(config: JsonObject, c: Choice): JsonObject {
+        val providers = (config["providers"] as? JsonObject).orEmpty()
+        val mine = (providers[c.kind.id] as? JsonObject).orEmpty() + buildMap {
+            put("url", JsonPrimitive(c.url))
+            if (c.kind == Kind.OWN) put("title", JsonPrimitive("Own server"))
+            if (c.kind == Kind.OPENAI) put("api", JsonPrimitive("responses"))
+        }
+        return JsonObject(config + mapOf(
+            "provider" to JsonPrimitive(c.kind.id),
+            "model" to JsonPrimitive(c.model),
+            "providers" to JsonObject(providers + (c.kind.id to JsonObject(mine))),
+        ))
+    }
+
+    private fun encode(c: Choice) = buildJsonObject { put("kind", c.kind.name); put("url", c.url); put("model", c.model); put("key", c.key) }.toString()
+
+    private fun decode(text: String): Choice {
+        val o = Json.parseToJsonElement(text).jsonObject
+        return Choice(Kind.valueOf(o.str("kind")!!), o.str("url")!!, o.str("model")!!, o.str("key")!!)
+    }
+
+    private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
+}

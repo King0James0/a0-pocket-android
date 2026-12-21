@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.king0james0.a0pocket.lite.LiteModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.king0james0.a0pocket.BuildConfig
 import io.github.king0james0.a0pocket.config.ConfigManager
@@ -49,7 +50,7 @@ import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
  * server, and no value can hide this screen: the drawer always opens it.
  */
 @Composable
-fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> Unit, onModel: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
     LaunchedEffect(Unit) { viewModel.refresh() }
     A0PocketScaffold(title = "Settings", onMenu = onMenu, actions = { BellAction() }) { pad ->
         Column(
@@ -57,6 +58,11 @@ fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> U
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ServerCard(viewModel, onForgotten)
+            PocketCard(modifier = Modifier.fillMaxWidth()) {
+                val model by LiteModel.saved.collectAsStateWithLifecycle()
+                Title("Model for A0 Lite", model?.let { "In use: ${it.kind.label}, ${it.model}." } ?: "No model is set. A0 Lite on this phone needs one.")
+                PocketButton(text = "Set up the model", onClick = onModel, quiet = true, modifier = Modifier.fillMaxWidth())
+            }
             CommandsCard()
             LookCard()
             AlertsCard()

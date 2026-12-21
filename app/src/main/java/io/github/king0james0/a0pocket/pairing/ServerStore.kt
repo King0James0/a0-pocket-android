@@ -2,21 +2,15 @@ package io.github.king0james0.a0pocket.pairing
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import io.github.king0james0.a0pocket.live.PocketServer
 import io.github.king0james0.a0pocket.util.LogCollector
+import io.github.king0james0.a0pocket.util.Sealed
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import java.security.KeyStore
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * A3: the paired server, kept on the phone. The address and the key are sealed with an AES key that lives in
@@ -33,8 +27,8 @@ object ServerStore {
     private lateinit var prefs: SharedPreferences
 
     /** The sealing key and its removal: Android Keystore on the phone; a JVM unit test gives a plain AES key. */
-    internal var secret: () -> SecretKey = { keystoreSecret() }
-    internal var dropSecret: () -> Unit = { keystore().deleteEntry(ALIAS) }
+    internal var secret: () -> SecretKey = { Sealed.key(ALIAS) }
+    internal var dropSecret: () -> Unit = { Sealed.drop(ALIAS) }
 
     /** At app start, before the first screen: fills [PocketServer] when a server is kept. */
     fun init(context: Context) = init(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
@@ -68,27 +62,7 @@ object ServerStore {
         PocketServer.key = null
     }
 
-    private fun keystore() = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+    private fun seal(text: String) = Sealed.seal(text, secret())
 
-    private fun keystoreSecret(): SecretKey = keystore().getKey(ALIAS, null) as SecretKey?
-        ?: KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build())
-            generateKey()
-        }
-
-    private fun seal(text: String): String {
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, secret()) }
-        val body = c.doFinal(text.toByteArray(Charsets.UTF_8))
-        return Base64.getEncoder().encodeToString(c.iv) + ":" + Base64.getEncoder().encodeToString(body)
-    }
-
-    private fun open(sealed: String): String {
-        val (iv, body) = sealed.split(":", limit = 2).map { Base64.getDecoder().decode(it) }
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, iv)) }
-        return String(c.doFinal(body), Charsets.UTF_8)
-    }
+    private fun open(sealed: String) = Sealed.open(sealed, secret())
 }

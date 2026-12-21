@@ -45,6 +45,7 @@ import io.github.king0james0.a0pocket.ui.chat.ChatHistoryScreen
 import io.github.king0james0.a0pocket.ui.chats.ChatThreadScreen
 import io.github.king0james0.a0pocket.ui.tasks.TaskDetailScreen
 import io.github.king0james0.a0pocket.ui.notifications.WhatsNewDialog
+import io.github.king0james0.a0pocket.ui.settings.LiteModelScreen
 import io.github.king0james0.a0pocket.ui.settings.SettingsScreen
 import io.github.king0james0.a0pocket.ui.about.AboutScreen
 import io.github.king0james0.a0pocket.ui.tasks.TaskComposerScreen
@@ -247,9 +248,10 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                     composable("terminal") { TerminalScreen(onMenu = { drawerOpen = true }) }
                     composable("status") {
                         SettingsScreen(onMenu = { drawerOpen = true }, onForgotten = onForgotten,
-                            onAbout = { navController.navigate("about") })
+                            onAbout = { navController.navigate("about") }, onModel = { navController.navigate("model") })
                     }
                     composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
+                    composable("model") { LiteModelScreen(onBack = { navController.popBackStack() }) }    // L5
                 }
             }
         }
