@@ -32,11 +32,13 @@ import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.markdownAnnotator
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import kotlinx.coroutines.launch
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
 import org.intellij.markdown.ast.ASTNode
+import org.intellij.markdown.ast.getTextInNode
 import org.intellij.markdown.flavours.gfm.GFMElementTypes
 import org.intellij.markdown.flavours.gfm.GFMTokenTypes
 
@@ -46,6 +48,13 @@ private val COLUMN = 160.dp       // one table column; a table wider than the bu
 internal fun tableCells(table: ASTNode): List<List<ASTNode>> =
     table.children.filter { it.type == GFMElementTypes.HEADER || it.type == GFMElementTypes.ROW }
         .map { row -> row.children.filter { it.type == GFMTokenTypes.CELL } }
+
+/**
+ * R7: the GFM parser reads `$45,098 ... $1,477.24` as a maths formula, and the renderer draws no formula and no lone `$`,
+ * so prices vanished (James's phone, 2026-12-21). A formula and a `$` are drawn as the text they are.
+ */
+internal fun dollarText(content: String, node: ASTNode): String? =
+    if (node.type == GFMElementTypes.INLINE_MATH || node.type == GFMTokenTypes.DOLLAR) node.getTextInNode(content).toString() else null
 
 /**
  * An A0 reply drawn as markdown (GitHub flavour): bold, italic, headings, lists, inline code, code blocks, links and
@@ -90,6 +99,7 @@ fun ReplyText(text: String) {
                 quote = t.bodyLarge.copy(fontStyle = FontStyle.Italic),
                 link = t.bodyLarge.copy(textDecoration = TextDecoration.Underline)),
             modifier = Modifier.fillMaxWidth(),
+            annotator = markdownAnnotator { content, node -> dollarText(content, node)?.let { append(it); true } ?: false },
             components = markdownComponents(table = { model ->
                 val rows = tableCells(model.node)
                 val columns = rows.firstOrNull()?.size ?: 0
