@@ -103,7 +103,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                     modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
                 if (ConfigManager.liteMode) PlanLine(Modifier.padding(horizontal = PocketSize.gutter))
                 val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
-                Composer(contextId = null, running = false, paused = false, uploading = uploads[""], onSend = { text, files, context ->
+                Composer(contextId = null, running = false, paused = false, uploading = uploads[""], files = !ConfigManager.liteMode, onSend = { text, files, context ->
                     ChatsHub.sendOnce("") { ChatsHub.firstSend(context, text, files) }?.let { onCreated(it); true } ?: false
                 }, onSteer = null)
             }
@@ -181,7 +181,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
             if (ConfigManager.liteMode) LitePanel(contextId, view.running)
             val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
             Composer(contextId = contextId, running = view.running, paused = view.paused, uploading = uploads[contextId],
-                onSend = { text, files, context ->
+                files = !ConfigManager.liteMode, onSend = { text, files, context ->
                     ChatsHub.sendOnce(contextId) {
                         runCatching { ChatsHub.upload(context, contextId, files) }
                             .onFailure { ChatsHub.store.note(contextId, "Not sent: ${it.message}") }

@@ -76,6 +76,8 @@ class A0LiteChatTest {
             see("A0 Lite wants to run this command"); see("$ ls; echo key-lines"); shot("s9-1-ask")   // L8: it waits
             if (shown("marker-a0lite-l3.txt")) throw AssertionError("the command ran before Allow")
             if (ui.onAllNodes(hasContentDescription("Pause")).fetchSemanticsNodes().isNotEmpty()) throw AssertionError("A0 Lite cannot pause: no Pause button")
+            for (d in listOf("Add", "Record a voice note"))                  // R3: A0 Lite takes no files (control: WalkTest)
+                if (ui.onAllNodes(hasContentDescription(d)).fetchSemanticsNodes().isNotEmpty()) throw AssertionError("an A0 Lite chat offers $d")
             tap("Allow")
             see("Thinking"); shot("s8-1-thinking")                       // the working row, while the model reads the output
             see("$ ls; echo key-lines")                                   // the command row

@@ -149,6 +149,8 @@ class WalkTest {
         // chat: send one message and see the reply to its end; then the bell in the open chat opens the what-is-new list
         if (url == null) {
             drawer("Chats"); tap("Tomato watering")
+            for (d in listOf("Add", "Record a voice note"))                  // R3's control: a server chat offers files
+                if (ui.onAllNodes(hasContentDescription(d)).fetchSemanticsNodes().isEmpty()) throw AssertionError("a server chat has no $d button")
             type("Message", "hello"); tap("Send")
             see("Hello! This is a demo chat")
             whatIsNew()
