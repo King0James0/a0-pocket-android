@@ -91,7 +91,7 @@ a changed screen fails that step. Never against a server that someone uses.
 
 ```build-gate
 version_files: app/build.gradle.kts
-version_pattern: "\d+\.\d+\.\d+"
+version_pattern: '(?<=versionName = ")\d+\.\d+\.\d+'
 test_command: "python tools/run_all.py"
 artifacts: dist/*.apk
 ci_workflow: ""
