@@ -12,6 +12,9 @@ class FirstStartTextTest {
         val lite = FirstStartText.ABOUT_LITE.toMap()
         assertTrue(lite["What it can do on a phone."]!!, "run Python" in lite["What it can do on a phone."]!!)
         assertTrue(lite["What leaves your phone."]!!, "A command can also reach a website" in lite["What leaves your phone."]!!)
+        val point2 = FirstStartText.AGREEMENT.flatMap { it.second }.first { it.startsWith("2.") }
+        assertTrue(point2, "can also send data to a website" in point2)
+        assertTrue("the agreement changed, so it is asked again", FirstStartText.VERSION >= 2)
     }
 
     /** James, 2026-12-21: "the chat so far" is said nowhere. */

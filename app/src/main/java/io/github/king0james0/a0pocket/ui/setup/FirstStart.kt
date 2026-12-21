@@ -33,7 +33,7 @@ import io.github.king0james0.a0pocket.ui.theme.PocketTheme
  * A change to the agreement raises [VERSION], and the app asks again.
  */
 object FirstStartText {
-    const val VERSION = 1
+    const val VERSION = 2                                   // 2: point 2 names a website (R5, James 2026-12-21: "A")
     const val LITE = "A0 Lite, on this phone"
     const val LITE_LINE = "The agent runs on your phone. You bring a model: an API key, your ChatGPT plan, or your own model server."
     const val SERVER = "Agent Zero, on your server"
@@ -74,6 +74,7 @@ object FirstStartText {
         "Privacy" to listOf(
             "1. A0 Pocket has no account, no telemetry and no analytics. The maker of A0 Pocket receives nothing from this app.",
             "2. Your chats, keys and settings stay on this phone, or go only to the server or the model provider that you chose. " +
+                "In A0 Lite, a command that the agent runs can also send data to a website, for example to read a price. " +
                 "Their own terms and privacy rules apply to what they receive.",
             "3. Keys and sign-ins are kept in this phone's secure store. \"Disconnect\", \"Remove key\" and \"Sign out\" delete them.",
         ),
