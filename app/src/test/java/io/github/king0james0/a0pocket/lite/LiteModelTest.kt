@@ -88,6 +88,9 @@ class LiteModelTest {
             LiteModel.problem(Kind.CLAUDE, Kind.CLAUDE.url, LiteModel.Refused(401, "invalid x-api-key")))
         assertEquals("The phone could not reach api.x.ai. Check the address and the phone's network.",
             LiteModel.problem(Kind.GROK, Kind.GROK.url, UnknownHostException("api.x.ai")))
+        assertEquals("the system's reason is named (R1: a sign-in failed with only \"could not reach\")",
+            "The phone could not reach auth.openai.com (connect failed: EPERM (Operation not permitted)). Check the address and the phone's network.",
+            LiteModel.problem(Kind.CHATGPT, "https://auth.openai.com", java.net.ConnectException("connect failed: EPERM (Operation not permitted)")))
     }
 
     private fun JsonObject.s(k: String) = this[k]?.jsonPrimitive?.content

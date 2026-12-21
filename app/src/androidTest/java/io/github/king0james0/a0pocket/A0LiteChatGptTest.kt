@@ -10,13 +10,17 @@ import io.github.king0james0.a0pocket.lite.ChatGpt
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.lite.LiteModel.Kind
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +41,7 @@ class A0LiteChatGptTest {
     private lateinit var http: OkHttpClient
     private lateinit var base: (Kind) -> String
     private lateinit var issuer: String
+    private lateinit var inFront: suspend () -> Unit
 
     @Before fun setUp() {
         stub = StubModel()
@@ -44,6 +49,7 @@ class A0LiteChatGptTest {
         LiteModel.http = stub.client()
         LiteModel.base = { stub.url }
         ChatGpt.auth = stub.base
+        inFront = ChatGpt.inFront; ChatGpt.inFront = {}                // no screen in this test: the app counts as in front
         ConfigManager.commandMode = ConfigManager.CommandMode.FREE
         File(app.filesDir, A0Lite.TEST_CA).writeText(stub.caPem)
         File(A0Lite.root(app), "config.json").delete()
@@ -59,8 +65,26 @@ class A0LiteChatGptTest {
         LiteModel.clear()
         File(app.filesDir, "a0pocket_chatgpt.sealed").delete()
         ChatGpt.init(app)
-        LiteModel.http = http; LiteModel.base = base; ChatGpt.auth = issuer
+        LiteModel.http = http; LiteModel.base = base; ChatGpt.auth = issuer; ChatGpt.inFront = inFront
         stub.close()
+    }
+
+    /**
+     * R1, found on James's phone: the browser is in front when its answer reaches the app, and Android blocks the app's
+     * network then ("could not reach auth.openai.com"). The code is exchanged only once the app is in front again.
+     */
+    @Test fun theCodeIsExchangedOnlyOnceTheAppIsInFront() = runBlocking {
+        val front = CompletableDeferred<Unit>()
+        ChatGpt.inFront = { front.await() }
+        val a = ChatGpt.begin()
+        val back = async(Dispatchers.IO) { ChatGpt.finish(a) }
+        stub.auth.signIn(a.url)                                    // the browser's answer arrives; the app is not in front
+        delay(3_000)
+        assertTrue("a token was asked for while the app was in the background: ${stub.auth.access}", stub.auth.access.isEmpty())
+        assertFalse("the sign-in ended while the app was in the background", back.isCompleted)
+        front.complete(Unit)                                       // the person goes back to A0 Pocket
+        assertTrue(withTimeout(30_000) { back.await() }.plan)
+        assertEquals(1, stub.auth.access.size)
     }
 
     @Test fun signInTurnsOnThePlanRenewsAndSignsOut() = runBlocking {

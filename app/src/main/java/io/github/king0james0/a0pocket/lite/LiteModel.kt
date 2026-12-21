@@ -151,7 +151,8 @@ object LiteModel {
                 else -> "${kind.label} answered ${e.status}: ${e.said}".trim()
             }
             is SSLException -> "The secure connection to $host failed: ${e.message}."
-            is IOException -> "The phone could not reach $host. Check the address and the phone's network."
+            is IOException -> "The phone could not reach $host" +              // the system's reason, when it says more than the host
+                (e.message?.takeIf { it.isNotBlank() && it != host }?.let { " ($it)" } ?: "") + ". Check the address and the phone's network."
             else -> "The test failed: ${e.message ?: e::class.simpleName}."
         }
     }

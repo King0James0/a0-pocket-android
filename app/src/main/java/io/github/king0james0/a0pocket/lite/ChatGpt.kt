@@ -3,12 +3,15 @@ package io.github.king0james0.a0pocket.lite
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.lifecycle.ProcessLifecycleOwner
+import androidx.lifecycle.withStarted
 import io.github.king0james0.a0pocket.pairing.Pairing
 import io.github.king0james0.a0pocket.util.Sealed
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -150,6 +153,7 @@ object ChatGpt {
             ?: throw Refused("ChatGPT did not finish the registration. Try again.")
         else a.clientId.also { if (answer["client_id"] != null && answer["client_id"] != it) throw Refused("ChatGPT answered for another registration. Try again.") }
         val code = answer["code"] ?: throw Refused("ChatGPT sent no sign-in code. Try again.")
+        withTimeoutOrNull(300_000) { inFront() } ?: throw Refused("Go back to A0 Pocket within 5 minutes to finish the sign-in. Try again.")
         val tokens = form("$auth/api/accounts/oauth/token", "grant_type" to "authorization_code", "client_id" to clientId,
             "code" to code, "code_verifier" to a.verifier, "redirect_uri" to a.redirect, "resource" to RESOURCE)
         val claims = verify(tokens.str("id_token") ?: throw Refused("ChatGPT sent no ID token."), clientId, a.nonce)
@@ -160,7 +164,14 @@ object ChatGpt {
         }
     }
 
-    private const val NO_PLAN = "ChatGPT plan use was not allowed in this sign-in. Press Continue with ChatGPT to allow it, or use an API key."
+    /**
+     * Android blocks an app's network while it is in the background (measured on a phone and on the rig: APP_BACKGROUND),
+     * and the browser is in front when its answer reaches the listener. So the code is exchanged once A0 Pocket is in
+     * front again ("Go back to A0 Pocket"). A test that has no screen replaces this.
+     */
+    internal var inFront: suspend () -> Unit = { withContext(Dispatchers.Main) { ProcessLifecycleOwner.get().lifecycle.withStarted {} } }
+
+    private const val NO_PLAN ="ChatGPT plan use was not allowed in this sign-in. Press Continue with ChatGPT to allow it, or use an API key."
 
     /** The access token for a request, renewed first when under 5 minutes are left; null when not signed in. */
     fun access(): String? = locked {

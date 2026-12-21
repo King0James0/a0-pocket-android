@@ -32,7 +32,7 @@ object Contract {
  * Each request is kept, so a test can check the method, the path and the two headers.
  */
 class FakePlugin(private val answers: Map<String, Pair<Int, String>>) {
-    val seen = mutableListOf<Request>()
+    val seen = java.util.concurrent.CopyOnWriteArrayList<Request>()   // OkHttp's threads add while a test counts (a CME, 2026-12-21)
 
     val client: OkHttpClient = OkHttpClient.Builder().addInterceptor(Interceptor { chain ->
         val req = chain.request()
