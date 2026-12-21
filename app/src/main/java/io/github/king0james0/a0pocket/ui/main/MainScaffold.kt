@@ -59,7 +59,7 @@ private const val ROUTE_CHATS = "chats"
 private const val ROUTE_ARCHIVED = "chats/archived"
 
 @Composable
-fun MainScaffold(onForgotten: () -> Unit = {}) {
+fun MainScaffold(onForgotten: () -> Unit = {}, onSetup: (lite: Boolean) -> Unit = {}, onSwitched: () -> Unit = {}) {
     val navController = rememberNavController()
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -248,7 +248,8 @@ fun MainScaffold(onForgotten: () -> Unit = {}) {
                     composable("terminal") { TerminalScreen(onMenu = { drawerOpen = true }) }
                     composable("status") {
                         SettingsScreen(onMenu = { drawerOpen = true }, onForgotten = onForgotten,
-                            onAbout = { navController.navigate("about") }, onModel = { navController.navigate("model") })
+                            onAbout = { navController.navigate("about") }, onModel = { navController.navigate("model") },
+                            onSetup = onSetup, onSwitched = onSwitched)
                     }
                     composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
                     composable("model") { LiteModelScreen(onBack = { navController.popBackStack() }) }    // L5

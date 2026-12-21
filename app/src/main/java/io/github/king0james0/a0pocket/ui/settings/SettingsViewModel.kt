@@ -25,7 +25,8 @@ class SettingsViewModel : ViewModel() {
 
     fun refresh() {
         viewModelScope.launch {
-            runCatching { ChatsHub.api().session() }
+            if (PocketServer.url == null) return@launch
+            runCatching { ChatsHub.serverApi().session() }
                 .onSuccess { _session.value = it; _sessionError.value = null }
                 .onFailure { _sessionError.value = it.message }
         }
@@ -44,11 +45,12 @@ class SettingsViewModel : ViewModel() {
 
     /**
      * "Forget this server": `unpair` first (the server removes this phone's key), then the phone forgets,
-     * even when the server did not answer. [done] gets whether the server agreed.
+     * even when the server did not answer. [done] gets whether the server agreed. Only the pairing goes:
+     * A0 Lite's model and key stay (L12).
      */
     fun forget(done: (Boolean) -> Unit) {
         viewModelScope.launch {
-            val agreed = runCatching { ChatsHub.api().unpair() }.isSuccess
+            val agreed = runCatching { ChatsHub.serverApi().unpair() }.isSuccess
             Live.line.stop()
             SshClient.disconnect()
             ServerStore.clear()                          // A3: the sealed server, its Keystore key and the memory (demo too)

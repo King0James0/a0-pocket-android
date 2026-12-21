@@ -41,6 +41,11 @@ object ChatsHub {
 
     fun api(): PocketApi {
         if (ConfigManager.liteMode) throw PocketApiException(0, "server_only", "This needs Agent Zero on a server. A0 Lite on the phone does not have it.")
+        return serverApi()
+    }
+
+    /** The paired server whatever path is in use (L12): Settings reads and disconnects it from A0 Lite mode too. */
+    fun serverApi(): PocketApi {
         return PocketApi(PocketServer.url ?: throw PocketApiException(0, "not_paired", "This phone is not paired yet."), { PocketServer.key }, http)
     }
 

@@ -22,6 +22,7 @@ import io.github.king0james0.a0pocket.lite.ChatGpt
 import kotlin.concurrent.thread
 import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.ui.settings.LiteModelText
+import io.github.king0james0.a0pocket.ui.setup.FirstStartText
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +67,7 @@ class A0LiteChatTest {
         setUpLite(app, stub, "sk-throwaway-${System.nanoTime()}")
         File(A0Lite.work(app), "marker-a0lite-l3.txt").writeText("l3")
         ConfigManager.liteMode = true
+        ConfigManager.agree(FirstStartText.VERSION)                               // L4: agreed once, so the app opens on its chats
         ConfigManager.commandMode = ConfigManager.CommandMode.ASK                 // L8: the default
         InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -105,7 +107,7 @@ class A0LiteChatTest {
             tap("Cancel")
             if (ConfigManager.commandMode != ConfigManager.CommandMode.ASK) throw AssertionError("Cancel turned Unrestricted on")
             settle(); ui.onNode(chip).performClick()
-            see("Unrestricted?"); settle(); ui.onNode(hasText("Unrestricted") and hasAnyAncestor(isDialog())).performClick()
+            see("Unrestricted?"); see(FirstStartText.UNRESTRICTED); settle(); ui.onNode(hasText("Turn on") and hasAnyAncestor(isDialog())).performClick()
             waitFor("the warning box closed", 10_000) { ui.onAllNodes(isDialog()).fetchSemanticsNodes().isEmpty() }
             settle()
             see("Unrestricted is on."); shot("s9-3-unrestricted-amber")
@@ -121,6 +123,7 @@ class A0LiteChatTest {
         LiteModel.base = { stub.url }
         LiteModel.clear()
         ConfigManager.liteMode = true
+        ConfigManager.agree(FirstStartText.VERSION)                               // L4: agreed once, so the app opens on its chats
         fun field(label: String) = ui.onNode(hasSetTextAction() and hasText(label, substring = label == "API key"))
         // a button by its exact words, scrolled into view first: the open keyboard covers the page's buttons
         fun press(text: String) { settle(); ui.onNodeWithText(text).performScrollTo().performClick() }
@@ -179,6 +182,7 @@ class A0LiteChatTest {
         File(app.filesDir, "a0pocket_chatgpt.sealed").delete(); ChatGpt.init(app)
         LiteModel.clear()
         ConfigManager.liteMode = true
+        ConfigManager.agree(FirstStartText.VERSION)                               // L4: agreed once, so the app opens on its chats
         fun press(text: String) { settle(); ui.onNodeWithText(text).performScrollTo().performClick() }
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->

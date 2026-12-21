@@ -15,6 +15,9 @@ object ConfigManager {
     private const val K_DEMO_MODE = "demo_mode"
     private const val K_LITE_MODE = "lite_mode"
     private const val K_COMMAND_MODE = "command_mode"
+    private const val K_AGREED_VERSION = "agreed_version"
+    private const val K_AGREED_AT = "agreed_at"
+    private const val K_LOCK_APP = "lock_app"
     private const val K_USER_AVATAR_PATH = "user_avatar_path"
     private const val K_AUTO_START_ON_BOOT = "auto_start_on_boot"
     private const val K_SSH_HOST = "ssh_host"
@@ -203,7 +206,7 @@ object ConfigManager {
         _demoMode.value = true
     }
 
-    /** L2/L3: the chats are A0 Lite's, on the phone, not a server's. The first-start screens set it (Stage 11). */
+    /** L2/L3: the chats are A0 Lite's, on the phone, not a server's. The first-start screens and Settings set it (L4, L12). */
     var liteMode: Boolean
         get() = prefs.getBoolean(K_LITE_MODE, false)
         set(value) { prefs.edit().putBoolean(K_LITE_MODE, value).apply() }
@@ -222,6 +225,18 @@ object ConfigManager {
             prefs.edit().putString(K_COMMAND_MODE, value.name).apply()
             _commandMode.value = value
         }
+
+    /** L4 (house rule 32): the agreement version the user accepted, 0 = never, and when (ISO time). */
+    val agreedVersion: Int get() = prefs.getInt(K_AGREED_VERSION, 0)
+    val agreedAt: String? get() = prefs.getString(K_AGREED_AT, null)
+    fun agree(version: Int) {
+        prefs.edit().putInt(K_AGREED_VERSION, version).putString(K_AGREED_AT, java.time.Instant.now().toString()).apply()
+    }
+
+    /** L7: "Lock the app": the phone's PIN, face or fingerprint at start and after 5 minutes away (ui/lock/AppLock). */
+    var lockApp: Boolean
+        get() = prefs.getBoolean(K_LOCK_APP, false)
+        set(value) { prefs.edit().putBoolean(K_LOCK_APP, value).apply() }
 
     /** True in demo mode, in A0 Lite mode, or when A3's store gave [io.github.king0james0.a0pocket.live.PocketServer] a server. */
     fun isConfigured(): Boolean = demoMode || liteMode || io.github.king0james0.a0pocket.live.PocketServer.url != null

@@ -10,7 +10,10 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.test.core.app.ActivityScenario
+import io.github.king0james0.a0pocket.demo.DemoServer
+import io.github.king0james0.a0pocket.ui.setup.FirstStartText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -33,12 +36,13 @@ import org.junit.runner.RunWith
  * - No arguments: the walk runs on demo mode (any emulator, no network).
  * - `a0pocket_url` and `a0pocket_code` (see BUILD_GATE.md): it pairs on the real "Type the code" screen with the
  *   throwaway door container, whose stub model answers every chat, so every screen talks to a real plugin.
- * It starts on the first screen, so the app must have no data: `adb shell pm clear io.github.king0james0.a0pocket`.
+ * It starts on Screen 1 (L4), so the app must have no data: `adb shell pm clear io.github.king0james0.a0pocket`.
+ * The demo has no button on any first-start screen (L11): the walk reaches it by its test path, DemoServer.enter().
  * Its CONTROL: a reply that never comes, or a screen text that changed, fails the step that waits for it.
  */
 @RunWith(AndroidJUnit4::class)
 class WalkTest {
-    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+    @get:Rule val ui = createEmptyComposeRule()
 
     private val args = InstrumentationRegistry.getArguments()
     private val url: String? = args.getString("a0pocket_url")
@@ -82,10 +86,31 @@ class WalkTest {
         return url != null && ui.onAllNodes(card and !hasText("Last: —", substring = true)).fetchSemanticsNodes().isNotEmpty()
     }
 
+    /** L11: no first-start screen offers the demo. */
+    private fun noDemo() {
+        if (ui.onAllNodes(hasText("demo", substring = true, ignoreCase = true)).fetchSemanticsNodes().isNotEmpty())
+            throw AssertionError("a first-start screen offers the demo")
+    }
+
     @Test
     fun chatTasksListAndSettings() {
-        waitFor("the first screen; clear the app's data first (adb shell pm clear)") { shown("Try the demo", exact = true) }
-        if (url == null || code == null) tap("Try") else pairOnScreen(url, code)
+        var scenario = ActivityScenario.launch(MainActivity::class.java)
+        try { walk { scenario.close(); scenario = ActivityScenario.launch(MainActivity::class.java) } } finally { scenario.close() }
+    }
+
+    private fun walk(restart: () -> Unit) {
+        waitFor("Screen 1; clear the app's data first (adb shell pm clear)") { shown(FirstStartText.LITE, exact = true) }
+        noDemo()
+        tap(FirstStartText.SERVER); see("What you need.", exact = true); tap("Next")
+        see("No warranty and no liability", exact = true); noDemo()
+        if (url == null || code == null) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { DemoServer.enter() }    // the demo's test path (L11)
+            restart()
+            tap("I agree")                                                   // a set-up phone that never agreed: asked first
+        } else {
+            tap("I agree"); see("Install the A0 Pocket plugin", exact = true); noDemo()
+            pairOnScreen(url, code)
+        }
 
         // chat: send one message and see the reply to its end; then the bell in the open chat opens the what-is-new list
         if (url == null) {
@@ -114,11 +139,12 @@ class WalkTest {
             drawer("Settings"); drawer("Tasks")                              // the list reloads each time it shows again
         }
 
-        // settings: the contract, then disconnect, which ends on the first screen
-        drawer("Settings"); see("Contract", exact = true); see(PocketApi.CONTRACT, exact = true)
+        // settings: the path in use, the contract, then disconnect, which ends on Screen 1
+        drawer("Settings"); see("In use: ${FirstStartText.SERVER}.", exact = true)
+        see("Contract", exact = true); see(PocketApi.CONTRACT, exact = true)
         tap("Disconnect"); see("Disconnect?", exact = true)
         ui.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()   // the box's own button, not the card's
-        see("Scan the code")
+        see(FirstStartText.SERVER, exact = true)
     }
 
     /**

@@ -12,9 +12,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.Keyboard
-import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.QrCodeScanner
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,27 +35,32 @@ import io.github.king0james0.a0pocket.ui.theme.PocketSize
 import io.github.king0james0.a0pocket.ui.theme.PocketTheme
 
 /**
- * Stage 8 (A4a): the picked look on ONE real screen, the first screen (item A4, enhancement 7): the three
- * ways in, "Scan the code", "Type the code" and "Try the demo". It follows the phone's light or dark mode.
+ * L11: the Agent Zero path's steps, after its explanation and the agreement: install the A0 Pocket plugin (the
+ * release link), then "Scan the code" or "Type the code". No demo here: the demo is reached by its test path only.
  */
 @Composable
-fun WelcomeScreen(onScan: () -> Unit, onType: () -> Unit, onDemo: () -> Unit) = PocketTheme {
+fun WelcomeScreen(onScan: () -> Unit, onType: () -> Unit) = PocketTheme {
     val c = LocalPocket.current
+    val context = LocalContext.current
     Column(
         Modifier.fillMaxSize().background(c.background).safeDrawingPadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = PocketSize.gutter),
         verticalArrangement = Arrangement.spacedBy(PocketSize.gap),
     ) {
-        LargeTitle("A0 Pocket")
-        Text("Connect this phone to your Agent Zero. Open the A0 Pocket page in Agent Zero's Plugins list to get a code.",
+        LargeTitle("Connect to Agent Zero")
+        Step(Icons.Outlined.Extension, "Install the A0 Pocket plugin", "Install it with any of Agent Zero's install methods " +
+            "(the Plugin Hub, the GitHub repo URL, or the ZIP from its release page), then make sure it is enabled in the Plugins list.",
+            "Open", { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PLUGIN_RELEASES))) }, quiet = true)
+        Text("Then open the A0 Pocket page in Agent Zero's Plugins list to get a code.",
             style = MaterialTheme.typography.bodyLarge, color = c.textSecondary)
         Step(Icons.Outlined.QrCodeScanner, "Scan the code", "Point the camera at the QR code on the page.", "Scan", onScan)
         Step(Icons.Outlined.Keyboard, "Type the code", "Type the address and the 8-character code from the page.", "Type", onType)
-        Step(Icons.Outlined.PlayCircle, "Try the demo", "See the app with made-up chats. Nothing is sent anywhere.", "Try", onDemo, quiet = true)
         Text("An unofficial client for Agent Zero.", style = MaterialTheme.typography.labelMedium,
             color = c.textSecondary, modifier = Modifier.padding(vertical = 8.dp))
     }
 }
+
+const val PLUGIN_RELEASES = "https://github.com/King0James0/a0-pocket-plugin/releases"
 
 @Composable
 private fun Step(icon: ImageVector, title: String, line: String, action: String, onClick: () -> Unit, quiet: Boolean = false) {

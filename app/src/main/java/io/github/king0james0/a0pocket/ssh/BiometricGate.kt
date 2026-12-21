@@ -53,7 +53,8 @@ object BiometricGate {
      *
      * On success, updates [lastUnlockAtMs] to "now".
      */
-    suspend fun authenticate(activity: FragmentActivity): Result {
+    suspend fun authenticate(activity: FragmentActivity, title: String = "Unlock Terminal",
+                             subtitle: String = "Confirm your identity to open the terminal."): Result {
         if (isUnlocked()) return Result.Success
 
         val bm = BiometricManager.from(activity)
@@ -95,8 +96,8 @@ object BiometricGate {
                 }
             )
             val info = BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Unlock Terminal")
-                .setSubtitle("Confirm your identity to open the terminal.")
+                .setTitle(title)
+                .setSubtitle(subtitle)
                 .setAllowedAuthenticators(allowed)
                 .build()
             prompt.authenticate(info)

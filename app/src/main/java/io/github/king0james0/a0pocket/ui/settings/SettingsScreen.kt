@@ -41,7 +41,9 @@ import io.github.king0james0.a0pocket.config.ConfigManager.ThemeMode
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
 import io.github.king0james0.a0pocket.ui.components.PocketCard
+import io.github.king0james0.a0pocket.ui.lock.AppLock
 import io.github.king0james0.a0pocket.ui.notifications.BellAction
+import io.github.king0james0.a0pocket.ui.setup.FirstStartText
 import io.github.king0james0.a0pocket.ui.terminal.TargetCard
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
 
@@ -50,20 +52,24 @@ import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
  * server, and no value can hide this screen: the drawer always opens it.
  */
 @Composable
-fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> Unit, onModel: () -> Unit, viewModel: SettingsViewModel = viewModel()) {
+fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> Unit, onModel: () -> Unit,
+                   onSetup: (lite: Boolean) -> Unit = {}, onSwitched: () -> Unit = {}, viewModel: SettingsViewModel = viewModel()) {
     LaunchedEffect(Unit) { viewModel.refresh() }
+    var paired by remember { mutableStateOf(viewModel.address().isNotBlank()) }
     A0PocketScaffold(title = "Settings", onMenu = onMenu, actions = { BellAction() }) { pad ->
         Column(
             modifier = Modifier.fillMaxSize().padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            ServerCard(viewModel, onForgotten)
+            PathCard(paired, onSetup, onSwitched)
+            if (paired) ServerCard(viewModel) { if (ConfigManager.isConfigured()) paired = false else onForgotten() }
             PocketCard(modifier = Modifier.fillMaxWidth()) {
                 val model by LiteModel.saved.collectAsStateWithLifecycle()
                 Title("Model for A0 Lite", model?.let { "In use: ${it.kind.label}, ${it.model}." } ?: "No model is set. A0 Lite on this phone needs one.")
                 PocketButton(text = "Set up the model", onClick = onModel, quiet = true, modifier = Modifier.fillMaxWidth())
             }
             CommandsCard()
+            LockCard()
             LookCard()
             AlertsCard()
             TargetCard(viewModel::saveTarget)
@@ -89,6 +95,45 @@ private fun Line(label: String, value: String) {
     }
 }
 
+/** L12: the path in use, and the other one: switch to it when it is set up, else set it up (each keeps its own data). */
+@Composable
+private fun PathCard(paired: Boolean, onSetup: (lite: Boolean) -> Unit, onSwitched: () -> Unit) {
+    val model by LiteModel.saved.collectAsStateWithLifecycle()
+    val lite = ConfigManager.liteMode
+    val other = if (lite) FirstStartText.SERVER else FirstStartText.LITE
+    val ready = if (lite) paired else model != null
+    PocketCard(modifier = Modifier.fillMaxWidth()) {
+        Title("How you use A0 Pocket", "In use: ${if (lite) FirstStartText.LITE else FirstStartText.SERVER}.")
+        Line("App", BuildConfig.VERSION_NAME)
+        Spacer(Modifier.size(8.dp))
+        PocketButton(text = if (ready) "Switch to $other" else "Set up $other", quiet = true, modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (!ready) onSetup(!lite)
+                else { ConfigManager.liteMode = !lite; ConfigManager.activeChatContext = ""; onSwitched() }
+            })
+    }
+}
+
+/** L7: "Lock the app". A phone with no screen lock cannot turn it on, and is told the fix. */
+@Composable
+private fun LockCard() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(ConfigManager.lockApp) }
+    var noLock by remember { mutableStateOf(false) }
+    PocketCard(modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Title("Lock the app", "Ask for the phone's PIN, face or fingerprint when the app starts and after 5 minutes away.")
+            }
+            Switch(checked = on, modifier = Modifier.semantics { contentDescription = "Lock the app" }, onCheckedChange = {
+                noLock = it && !AppLock.canLock(context)
+                if (!noLock) { ConfigManager.lockApp = it; on = it }
+            })
+        }
+        if (noLock) Text(AppLock.NO_LOCK, color = A0PocketColors.Error, fontSize = 12.sp)
+    }
+}
+
 @Composable
 private fun ServerCard(viewModel: SettingsViewModel, onForgotten: () -> Unit) {
     val context = LocalContext.current
@@ -101,7 +146,6 @@ private fun ServerCard(viewModel: SettingsViewModel, onForgotten: () -> Unit) {
         Line("Address", viewModel.address().ifBlank { "—" })
         Line("State", SettingsText.line(line))
         Line("This phone", session?.name ?: "—")
-        Line("App", BuildConfig.VERSION_NAME)
         Line("Plugin", session?.plugin ?: "—")
         Line("Contract", session?.contract ?: "—")
         Line("Agent Zero", session?.agentZero ?: "—")
@@ -165,11 +209,10 @@ private fun CommandsCard() {
         AlertDialog(
             onDismissRequest = { warn = false },
             title = { Text("Unrestricted?") },
-            text = { Text("A0 Lite then runs every command the model writes, with no question first. A wrong command can " +
-                "change or delete the files the agent can reach on this phone. Restricted is the safe choice.") },
+            text = { Text(FirstStartText.UNRESTRICTED) },                      // James's text (DRAFT 2, 2026-12-20)
             confirmButton = {
                 TextButton(onClick = { warn = false; ConfigManager.commandMode = CommandMode.FREE }) {
-                    Text("Unrestricted", color = A0PocketColors.Warning)
+                    Text("Turn on", color = A0PocketColors.Warning)
                 }
             },
             dismissButton = { TextButton(onClick = { warn = false }) { Text("Cancel") } }

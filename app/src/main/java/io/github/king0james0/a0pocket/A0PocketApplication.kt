@@ -14,6 +14,7 @@ import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.demo.DemoServer
 import io.github.king0james0.a0pocket.inbox.Chime
 import io.github.king0james0.a0pocket.lite.ChatGpt
+import io.github.king0james0.a0pocket.ui.lock.AppLock
 import io.github.king0james0.a0pocket.lite.LiteBackend
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.lite.LiteModel
@@ -42,9 +43,10 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         ServerStore.init(this)                       // A3: the kept server, before the first screen asks isConfigured()
         // Option C (A2): a live line only while the app is on screen. ProcessLifecycleOwner's ON_STOP
         // comes when the last activity leaves; the line drops 5 s after it.
+        AppLock.init()                               // L7: a cold start asks when "Lock the app" is on
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = Live.line.onForeground()
-            override fun onStop(owner: LifecycleOwner) = Live.line.onBackground()
+            override fun onStart(owner: LifecycleOwner) { AppLock.onForeground(); Live.line.onForeground() }
+            override fun onStop(owner: LifecycleOwner) { AppLock.onBackground(); Live.line.onBackground() }
         })
         (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
