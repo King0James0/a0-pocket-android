@@ -43,14 +43,19 @@ object FirstStartText {
     val ABOUT_LITE = listOf(
         "What it is." to "A0 Lite is a small open-source agent made by the Agent Zero team. A0 Pocket runs it inside this app. " +
             "A0 Pocket is an unofficial app and is not made by the Agent Zero team.",
-        "How it works." to "You write a message. The app sends it, with the chat so far, to the model you chose. The model answers. " +
+        "How it works." to "You write a message. The app sends it to the model you chose. The model answers. " +
             "The model can also ask to run a command on this phone. The app shows you each command, and by default it waits for your OK.",
-        "What it can do on a phone." to "It can chat, write and plan. It can run simple commands in the app's own folder: make and " +
-            "read files, and use the small set of tools that Android has.",
-        "What it cannot do on a phone." to "Android's command line is small. There is no package installer, no git and no compiler. " +
-            "It cannot see other apps' data. It cannot do what the same agent can do on a computer.",
-        "What leaves your phone." to "Your messages, the chat so far, and the output of commands go to the model provider you chose " +
-            "(for example Anthropic, OpenAI, Google, xAI, or your own server). Nothing goes to the maker of A0 Pocket. There is no telemetry.",
+        // R5 (James, 2026-12-21: "text ok", and "the chat so far" removed everywhere): A0 Lite's shell has python3
+        "What it can do on a phone." to "It can chat, write and plan. It can run commands in the app's own folder: make and " +
+            "read files, use the small set of tools that Android has, and run Python. With Python it can read web pages and " +
+            "public data, such as prices.",
+        "What it cannot do on a phone." to "Android's command line is small. There is no package installer, no git and no compiler, " +
+            "and Python has only its standard parts. It cannot see other apps' data. It cannot do everything the same agent can do " +
+            "on a computer.",
+        "What leaves your phone." to "Your messages and the output of commands go to the model provider you chose " +
+            "(for example Anthropic, OpenAI, Google, xAI, or your own server). A command can also reach a website, for example to " +
+            "read a price. The app shows you each command first, unless you turned on Unrestricted. Nothing goes to the maker of " +
+            "A0 Pocket. There is no telemetry.",
         "What it costs." to "An API key spends real money at your provider. The app shows the tokens used. Your provider's bill is " +
             "the truth. A ChatGPT plan adds no bill: what A0 Lite does counts against your plan's usage limits.",
     )

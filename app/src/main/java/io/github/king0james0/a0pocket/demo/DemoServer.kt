@@ -275,7 +275,7 @@ object DemoServer {
         else -> {
             val n = c.messages.size
             c.messages.clear(); c.guid = UUID.randomUUID().toString(); c.version = 0
-            add(c, "assistant", "Summary of the earlier $n messages: the demo chat so far, in short.")
+            add(c, "assistant", "Summary of the earlier $n messages of the demo chat, in short.")
             event(c, buildJsonObject { put("type", "reset"); put("context_id", c.id); put("log_guid", c.guid) })
             ok { put("stats", JsonNull); put("started", true) }
         }
