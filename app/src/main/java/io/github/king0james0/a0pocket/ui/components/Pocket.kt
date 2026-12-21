@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
@@ -88,9 +89,10 @@ fun PocketButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifie
         else ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent),
         // A quiet button is the fill colour, so in Graphite it takes the icon well's edge to stand apart from its card.
         border = if (quiet) c.wellEdge?.let { BorderStroke(1.dp, it) } else null,
-        contentPadding = PaddingValues(horizontal = 18.dp),
+        // the 8 dp only shows when a long label wraps at a large font size (section 6): one line stays the 44 dp touch height
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
         modifier = modifier.defaultMinSize(minHeight = PocketSize.touch).pressScale(source),
-    ) { Text(text, style = MaterialTheme.typography.labelLarge) }
+    ) { Text(text, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center) }
 }
 
 /** The 44 dp icon well of a list row: the fill colour, the icon in the accent, and in Graphite the 1 dp edge. */

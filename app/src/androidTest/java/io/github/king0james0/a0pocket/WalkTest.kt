@@ -26,7 +26,9 @@ import io.github.king0james0.a0pocket.api.PocketApi
 import io.github.king0james0.a0pocket.api.models.PocketSchedule
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.live.PocketServer
+import io.github.king0james0.a0pocket.config.ConfigManager
 import kotlinx.coroutines.runBlocking
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -90,6 +92,38 @@ class WalkTest {
     private fun noDemo() {
         if (ui.onAllNodes(hasText("demo", substring = true, ignoreCase = true)).fetchSemanticsNodes().isNotEmpty())
             throw AssertionError("a first-start screen offers the demo")
+    }
+
+    @Before fun fresh() = freshStart()
+
+    /**
+     * W1: the A0 Lite path on the same screens: Screen 1, its page, the agreement, L5's model page, a chat with the
+     * throwaway model ([StubModel]) where its one command waits for Allow (Restricted, the default), then Settings
+     * shows A0 Lite in use. No server and no network: it runs in the demo walk and the paired walk alike.
+     */
+    @Test
+    fun liteChatAndSettings() {
+        val stub = StubModel()
+        try {
+            setUpLite(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext, stub, "sk-throwaway-${System.nanoTime()}")
+            ConfigManager.commandMode = ConfigManager.CommandMode.ASK
+            // the first A0 Lite turn asks for the notification permission (L10); the tour shows that box, the walk grants it
+            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+                InstrumentationRegistry.getInstrumentation().targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+            ActivityScenario.launch(MainActivity::class.java).use {
+                waitFor("Screen 1") { shown(FirstStartText.LITE, exact = true) }
+                noDemo()
+                tap(FirstStartText.LITE); see("What it can do on a phone.", exact = true); tap("Next")
+                tap("I agree"); see("Model for A0 Lite", exact = true)
+                ui.onNodeWithContentDescription("Back").performClick()
+                type("Message", "list the files here"); tap("Send")
+                see("A0 Lite wants to run this command", ms = 60_000); tap("Allow")
+                see("The tool said", ms = 60_000)
+                drawer("Settings"); see("In use: ${FirstStartText.LITE}.", exact = true)
+                see("Set up ${FirstStartText.SERVER}", exact = true)
+                if (shown("Disconnect", exact = true)) throw AssertionError("a server card with no server")
+            }
+        } finally { stub.close() }
     }
 
     @Test

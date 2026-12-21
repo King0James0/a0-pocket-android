@@ -3,6 +3,7 @@ package io.github.king0james0.a0pocket.live
 import io.github.king0james0.a0pocket.api.FakePlugin
 import io.github.king0james0.a0pocket.api.PocketApi
 import io.github.king0james0.a0pocket.inbox.InboxRepository
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -84,6 +85,33 @@ class LiveLineTest {
         assertEquals(LineState.Live, l.state.value)                     // back within the delay: kept
         l.onBackground(); until { l.state.value == LineState.Off }
         assertTrue(log.last() == "close")                               // CONTROL: away longer: dropped
+    }
+
+    /**
+     * W1, found on the rig: Disconnect clears the address while the line builds its next socket, and socket.io's
+     * IO.socket throws on the empty address ("unable to parse the host from the authority"); uncaught, that ended
+     * the app. A socket that cannot start is a failed try like any other: the line waits, nothing escapes.
+     */
+    @Test
+    fun aSocketThatCannotStartWaitsAndNothingEscapes() = runBlocking {
+        val escaped = mutableListOf<Throwable>()
+        val l = LiveLine(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, e -> escaped += e }),
+            api = { PocketApi("https://a0.example.com", { "d.k" }, fake.client) },
+            key = { "d.k" },
+            inbox = InboxRepository(),
+            socket = { _ -> object : LiveSocket {
+                override fun connect() { log += "connect"; throw RuntimeException("unable to parse the host from the authority") }
+                override fun emit(name: String, data: JsonElement, ack: ((JsonElement?) -> Unit)?) {}
+                override fun close() {}
+            } },
+            dropAfterMs = 5_000,
+        )
+        l.onForeground()
+        until { l.state.value is LineState.Waiting || escaped.isNotEmpty() }
+        assertEquals(emptyList<Throwable>(), escaped)
+        assertTrue((l.state.value as LineState.Waiting).reason.contains("unable to parse"))
+        l.stop()
     }
 
     @Test

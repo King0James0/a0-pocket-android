@@ -41,6 +41,17 @@ import java.io.File
  * external files folder. The lock test needs the argument `a0pocket_pin` with a PIN the rig set on the emulator;
  * without it, it checks the sentence for a phone with no screen lock. CONTROL: a piece that never shows fails its step.
  */
+/** A phone that never ran the app: no server, no A0 Lite, no agreement, no lock. Each walk starts here, in any order. */
+fun freshStart() {
+    val ins = InstrumentationRegistry.getInstrumentation()
+    ins.runOnMainSync { ServerStore.clear(); ConfigManager.forgetServer() }
+    ConfigManager.liteMode = false
+    ConfigManager.lockApp = false
+    LiteModel.clear()
+    ins.targetContext.getSharedPreferences("a0pocket_prefs", Context.MODE_PRIVATE).edit().remove("agreed_version").remove("agreed_at").commit()
+    ins.runOnMainSync { AppLock.init() }
+}
+
 @RunWith(AndroidJUnit4::class)
 class FirstStartTest {
     @get:Rule val ui = createEmptyComposeRule()
@@ -49,14 +60,7 @@ class FirstStartTest {
     private val pin: String? = InstrumentationRegistry.getArguments().getString("a0pocket_pin")
     private val wait = 20_000L
 
-    @Before fun fresh() {
-        ins.runOnMainSync { ServerStore.clear(); ConfigManager.forgetServer() }
-        ConfigManager.liteMode = false
-        ConfigManager.lockApp = false
-        LiteModel.clear()
-        app.getSharedPreferences("a0pocket_prefs", Context.MODE_PRIVATE).edit().remove("agreed_version").remove("agreed_at").commit()
-        ins.runOnMainSync { AppLock.init() }
-    }
+    @Before fun fresh() = freshStart()
 
     private fun waitFor(what: String, ms: Long = wait, ok: () -> Boolean) {
         if (runCatching { ui.waitUntil(ms, ok) }.isFailure) { shot("s11-failed"); throw AssertionError("not seen in ${ms / 1000} s: $what") }
@@ -86,6 +90,8 @@ class FirstStartTest {
         val dir = File(app.getExternalFilesDir(null), "s8").apply { mkdirs() }
         ins.uiAutomation.takeScreenshot()?.let { b -> File(dir, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
     }
+    /** A page's picture after the change of screen and the press ripple end (the page check of section 6 reads these). */
+    private fun page(name: String) { ui.waitForIdle(); Thread.sleep(1_000); shot(name) }
     /**
      * Home, then the recents view: is the middle of the app's card one colour (no text, no chat)? 95 % of the
      * pixels of the middle half must be the most common colour. Then back to the app. The picture is kept as [name].
@@ -110,15 +116,15 @@ class FirstStartTest {
     @Test fun theAgreementGatesBothPathsAndIsAskedAgainForANewText() {
         ActivityScenario.launch(MainActivity::class.java).use {
             see(FirstStartText.LITE); see(FirstStartText.LITE_LINE); see(FirstStartText.SERVER); see(FirstStartText.BOTH)
-            noDemo(); ui.waitForIdle(); Thread.sleep(1_000); shot("s11-1-choose")          // after the open animation
-            tap(FirstStartText.LITE); see("What it cannot do on a phone."); see("There is no telemetry."); shot("s11-2-about-lite")
+            noDemo(); page("s11-1-choose")
+            tap(FirstStartText.LITE); see("What it cannot do on a phone."); see("There is no telemetry."); page("s11-2-about-lite")
             tap("Next")
-            see("No warranty and no liability"); see("not liable for any loss"); see(FirstStartText.STORED); noDemo(); shot("s11-3-agreement")
+            see("No warranty and no liability"); see("not liable for any loss"); see(FirstStartText.STORED); noDemo(); page("s11-3-agreement")
             tap("Not now"); see(FirstStartText.BOTH)                                       // no "I agree", no next page
             if (ConfigManager.agreedVersion != 0 || ConfigManager.agreedAt != null || ConfigManager.liteMode) throw AssertionError("Not now stored something")
-            tap(FirstStartText.SERVER); see("What you need."); see("YOUR server only"); shot("s11-4-about-server")
+            tap(FirstStartText.SERVER); see("What you need."); see("YOUR server only"); page("s11-4-about-server")
             tap("Next"); tap("I agree")
-            see("Install the A0 Pocket plugin"); see("Scan the code"); see("Type the code"); noDemo(); shot("s11-5-server-steps")
+            see("Install the A0 Pocket plugin"); see("Scan the code"); see("Type the code"); noDemo(); page("s11-5-server-steps")
             if (ConfigManager.agreedVersion != FirstStartText.VERSION || ConfigManager.agreedAt == null) throw AssertionError("the agreement was not stored")
         }
         ActivityScenario.launch(MainActivity::class.java).use {                            // agreed once: A0 Lite goes to L5's page
@@ -136,7 +142,7 @@ class FirstStartTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             see("No warranty and no liability"); tap("I agree"); see("Message")
             if (ConfigManager.agreedVersion != FirstStartText.VERSION) throw AssertionError("the new version was not stored")
-            settings(); tap("About A0 Pocket"); see("Your choice"); see("You agreed to version ${FirstStartText.VERSION}")
+            settings(); tap("About A0 Pocket"); see("Your choice"); see("You agreed to version ${FirstStartText.VERSION}"); page("s11-13-about")
         }
     }
 
@@ -144,7 +150,7 @@ class FirstStartTest {
         ConfigManager.agree(FirstStartText.VERSION)
         ConfigManager.liteMode = true
         ActivityScenario.launch(MainActivity::class.java).use {
-            settings(); see("How you use A0 Pocket"); see("In use: ${FirstStartText.LITE}."); gone("Disconnect"); shot("s11-6-settings-lite")
+            settings(); see("How you use A0 Pocket"); see("In use: ${FirstStartText.LITE}."); gone("Disconnect"); page("s11-6-settings-lite")
             tap("Set up ${FirstStartText.SERVER}"); see("What you need.")                // the other path's own first page
         }
         ins.runOnMainSync { DemoServer.enter() }                                          // a paired server (the demo) beside A0 Lite
@@ -152,7 +158,7 @@ class FirstStartTest {
         ActivityScenario.launch(MainActivity::class.java).use {
             settings(); see("Contract"); tap("Switch to ${FirstStartText.SERVER}")
             until("Agent Zero in use") { !ConfigManager.liteMode }
-            settings(); see("In use: ${FirstStartText.SERVER}."); see("Set up ${FirstStartText.LITE}"); shot("s11-7-settings-server")
+            settings(); see("In use: ${FirstStartText.SERVER}."); see("Set up ${FirstStartText.LITE}"); page("s11-7-settings-server")
         }
         ConfigManager.liteMode = true
         ActivityScenario.launch(MainActivity::class.java).use {
@@ -193,7 +199,7 @@ class FirstStartTest {
             if (AppLock.locked.value) throw AssertionError("locked after a short time away")
             ins.runOnMainSync { AppLock.onBackground(1_000); AppLock.onForeground(1_000 + AppLock.AWAY_MS) }
             if (!AppLock.locked.value) throw AssertionError("not locked after 5 minutes away")
-            see("A0 Pocket is locked")
+            see("A0 Pocket is locked"); shot("s11-12-locked")
             val lockTexts = setOf("A0 Pocket is locked", "Use the phone's PIN, pattern, face or fingerprint to open it.", "Unlock")
             val texts = ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
                 .fetchSemanticsNodes().flatMap { n -> n.config[SemanticsProperties.Text].map { it.text } }

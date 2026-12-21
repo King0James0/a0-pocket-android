@@ -130,7 +130,8 @@ class LiveLine(
                 override fun onClosed(reason: String) { ended.complete(reason) }
             })
             current = s
-            s.connect()
+            // a socket that cannot start (socket.io throws on an address cleared by Disconnect meanwhile) is a failed try
+            runCatching { s.connect() }.onFailure { ended.complete("refused: ${it.message}") }
             val reason = ended.await()
             current = null
             val wait = backoff.next()
