@@ -38,7 +38,6 @@ REFUSED = "The model refused the images of this conversation"  # A0 Lite's plugi
 LOCAL = re.compile(r"http://127\.0\.0\.1(:\d+)?(/|$)")  # X1: the one http address, as the app's LiteModel.LOCAL_HTTP
 CERT = base64.b64decode(os.environ.get("A0POCKET_CERT", ""))  # the one certificate the user trusts at 127.0.0.1
 CHANGED = "The certificate changed since you trusted it. Trust the new one only if you changed your model app."
-RAW = re.compile(r'(.{1,60} answered \d{3}: )[{\[].*?"message"\s*:\s*"((?:[^"\\]|\\.)+)"', re.DOTALL)  # A0 Lite's llm.fetch
 UNSET_MODEL = "No model is set. Open Settings, then \"Model for A0 Lite\", and choose one."
 
 HOOKS: list[str] = []  # every A0 Lite function this file hooks; `missing()` checks each against the pinned release
@@ -188,7 +187,6 @@ async def answer(text: str) -> None:
 WINDOW = int(os.environ.get("A0POCKET_PHONE_MODEL", 0))  # tokens the phone model holds (PhoneModel.CONTEXT); 0 = another model
 REPLY = 1500  # of them for the reply
 OVER = re.compile(r"exceed.*?\"n_prompt_tokens\":\s*(\d+)", re.DOTALL)  # llama.cpp's refusal, with what it counted
-TOO_LONG = "This is too long for the model on this phone. Start a new chat, or use another model."
 per_token = 2.6  # characters; each answer of the engine corrects it
 
 
@@ -206,21 +204,20 @@ async def fitted(call: Call, proceed) -> dict:
         return await proceed()
     messages, *rest = call.args
     offered = rest[1] if len(rest) > 1 else call.kwargs.get("tools")
-    for _ in range(4):
+    for left in (3, 2, 1, 0):
         sent = fitting(messages, offered)
         size = short.length(sent) + (len(json.dumps(offered)) if offered else 0)
         call.args = (sent, *rest)
         try:
             reply = await proceed()
         except RuntimeError as e:
-            if not (over := OVER.search(str(e))):
+            if not (over := OVER.search(str(e))) or not left:
                 raise
             per_token = min(per_token * 0.85, size / int(over[1]) * 0.95)
             continue
         if counted := llm.usage.get("prompt_tokens"):
             per_token = min(4.0, max(1.0, size / counted * 0.95))
         return reply
-    raise RuntimeError(TOO_LONG)
 
 
 async def warm() -> None:
@@ -317,8 +314,6 @@ def waiting(call: Call) -> None:
 @on(before, "core.ui.fail")
 def failed(call: Call) -> None:
     text = str(call.args[0])
-    if raw := RAW.match(text):  # the provider's own sentence, without the JSON around it
-        text = raw[1] + json.loads(f'"{raw[2]}"')
     emit("error", text=UNSET_MODEL if text.startswith("No model is set") else text)  # A0 Lite's own sentence names its /model
 
 

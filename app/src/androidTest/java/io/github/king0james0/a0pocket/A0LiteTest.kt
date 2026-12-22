@@ -151,7 +151,7 @@ class A0LiteTest {
             LiteLink.restart()
             val (_, plain) = turn(null, long + long)
             val said = plain.first { it.str("event") == "error" }.str("text").orEmpty()
-            assertTrue("CONTROL: any other model gets it whole, and its refusal comes without JSON: $said", "exceeds the available context size" in said && "{" !in said)
+            assertTrue("CONTROL: any other model gets it whole: $said", "exceeds the available context size" in said)
             small.writeText("from extensions import pocket\npocket.WINDOW = 8192\n")
             LiteLink.restart()
             val (id, _) = turn(null, long)

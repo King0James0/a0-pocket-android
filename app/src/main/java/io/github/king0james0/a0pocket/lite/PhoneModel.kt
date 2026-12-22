@@ -50,7 +50,7 @@ object PhoneModel {
 
     const val DAMAGED = "The download was damaged, so the app deleted it. Try again."
     const val STOPPED = "Android stopped the phone model to free memory. Close other apps and send the message again."
-    const val CONTEXT = 8192                              // tokens, the measured setting; the memory need is with it
+    const val CONTEXT = 32_768                            // tokens; on trial (James, 2026-12-22): [LIST]'s memory was measured with 8,192
 
     data class Download(val file: String, val got: Long, val total: Long)
 
