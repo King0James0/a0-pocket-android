@@ -1,6 +1,6 @@
 # Third-party notices
 
-A0 Pocket 0.3.1 for Android includes the 154 libraries below in its release APK. The app's About screen lists the same libraries.
+A0 Pocket 0.3.1 for Android includes the 155 libraries below in its release APK. The app's About screen lists the same libraries.
 
 Made by `python tools/third_party_notice.py` from the release build's dependencies.
 
@@ -143,6 +143,7 @@ Made by `python tools/third_party_notice.py` from the release build's dependenci
 | Bouncy Castle Provider | `org.bouncycastle:bcprov-jdk18on:1.78.1` | Bouncy Castle Licence |
 | Bouncy Castle ASN.1 Extension and Utility APIs | `org.bouncycastle:bcutil-jdk18on:1.78.1` | Bouncy Castle Licence |
 | termlib | `org.connectbot:termlib:0.1.0` | Apache-2.0,MIT |
+| llama.cpp | `org.ggml:llama.cpp:b13584` | MIT,MIT,MIT,BoringSSL licence |
 | Kotlin Libraries bill-of-materials | `org.jetbrains.kotlin:kotlin-bom:1.8.0` | Apache-2.0 |
 | Kotlin Stdlib Jdk7 | `org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.0` | Apache-2.0 |
 | Kotlin Stdlib Jdk8 | `org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.0` | Apache-2.0 |
@@ -165,11 +166,15 @@ Made by `python tools/third_party_notice.py` from the release build's dependenci
 
 - Apache License 2.0: https://spdx.org/licenses/Apache-2.0.html
 - BSD License: https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/LICENSE
+- BoringSSL licence: https://github.com/google/boringssl/blob/0.20261208.0/LICENSE
 - Bouncy Castle Licence: https://github.com/bcgit/bc-java/blob/r1rv78v1/LICENSE.html
 - CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
 - MIT License: https://spdx.org/licenses/MIT.html
 - MIT License (A0 Lite): https://github.com/agent0ai/a0lite/blob/v0.19.0/LICENSE
+- MIT License (JSON for Modern C++): https://github.com/ggml-org/llama.cpp/blob/b13584/licenses/LICENSE-jsonhpp
+- MIT License (cpp-httplib): https://github.com/ggml-org/llama.cpp/blob/b13584/vendor/cpp-httplib/LICENSE
 - MIT License (libvterm, built into termlib): https://github.com/connectbot/termlib/blob/0.1.0/lib/src/main/cpp/libvterm/LICENSE
+- MIT License (llama.cpp): https://github.com/ggml-org/llama.cpp/blob/b13584/LICENSE
 - Python Software Foundation License Version 2 (Python 3.14.11, LICENSE.txt): https://github.com/python/cpython/blob/v3.14.11/LICENSE
 - Software built into Python 3.14.11 for Android (OpenSSL, expat, libffi, libmpdec, mimalloc, bzip2, xz, zstd, HACL*, SQLite and more): https://github.com/python/cpython/blob/v3.14.11/Doc/license.rst
 

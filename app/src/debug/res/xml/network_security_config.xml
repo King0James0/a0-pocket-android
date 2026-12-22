@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
+    <!-- X1: a model server on this phone itself, as in src/main -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
     <!-- DEBUG builds only (android:debuggable): also trust the CAs a tester installed on a throwaway emulator, for the
          HTTPS rig in front of a throwaway Agent Zero. A release build ignores this block: system CAs only. -->
     <debug-overrides>

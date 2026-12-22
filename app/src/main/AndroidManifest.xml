@@ -16,6 +16,11 @@
     <uses-feature android:name="android.hardware.camera" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
+    <!-- M5: the phone's speech service, which writes out a voice note for a model that cannot hear -->
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+    </queries>
+
     <application
         android:name=".A0PocketApplication"
         android:allowBackup="false"

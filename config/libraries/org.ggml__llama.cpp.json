@@ -1,0 +1,13 @@
+{
+  "uniqueId": "org.ggml:llama.cpp",
+  "artifactVersion": "b13584",
+  "name": "llama.cpp",
+  "description": "The engine that runs a small model on the phone (llama-server), with BoringSSL, cpp-httplib and JSON for Modern C++ inside",
+  "website": "https://github.com/ggml-org/llama.cpp/releases/tag/b13584",
+  "licenses": [
+    "LlamaCpp-MIT",
+    "CppHttplib-MIT",
+    "NlohmannJson-MIT",
+    "BoringSSL"
+  ]
+}

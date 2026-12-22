@@ -49,10 +49,15 @@ fun pythonTarball(triplet: String) = File(gradle.gradleUserHomeDir, "a0pocket-py
 // responses.py, OpenAI's Responses API).
 val a0liteVersion = "0.19.0"
 val a0liteTarball = File(gradle.gradleUserHomeDir, "a0pocket-python/a0lite-$a0liteVersion.tar.gz")
+// X2: llama.cpp's server for the "phone model", from ONE pinned release; there is no x86_64 Android build of it.
+val llamaVersion = "b13584"
+val llamaTarball = File(gradle.gradleUserHomeDir, "a0pocket-python/llama-$llamaVersion-bin-android-arm64.tar.gz")
 val pinnedDownloads = pythonPackages.values.map { (triplet, pinned) ->
     Triple("https://www.python.org/ftp/python/$pythonVersion/${pythonTarball(triplet).name}", pythonTarball(triplet), pinned)
 } + Triple("https://github.com/agent0ai/a0lite/archive/refs/tags/v$a0liteVersion.tar.gz", a0liteTarball,
-    "131a0bd2473d3744b009860af9a1c6dc4e36755eded488ca24594dc1a5af10ac")
+    "131a0bd2473d3744b009860af9a1c6dc4e36755eded488ca24594dc1a5af10ac") +
+    Triple("https://github.com/ggml-org/llama.cpp/releases/download/$llamaVersion/${llamaTarball.name}", llamaTarball,
+        "4eb6bf2dfec8889318b9c626d236dc1422c3935d79d394d4d0541e96bfc47de1")
 fun sha256(file: File): String = MessageDigest.getInstance("SHA-256").let { digest ->
     file.inputStream().use { input ->
         val buffer = ByteArray(1 shl 16)
@@ -184,6 +189,16 @@ val unpackPython by tasks.registering(Sync::class) {
         }
     }
     into("a0lite") { from(tarTree(a0liteTarball)) { include("a0lite-$a0liteVersion/a0lite/**", "a0lite-$a0liteVersion/LICENSE") } }
+    into("llama") {
+        // the server, the libraries it links, and one CPU library per kind of ARM processor (it picks one at its start)
+        from(tarTree(llamaTarball)) {
+            include(listOf("llama-server", "libllama-server-impl.so", "libllama-common.so", "libllama.so", "libmtmd.so",
+                "libggml.so", "libggml-base.so", "libggml-cpu-*.so").map { "llama-$llamaVersion/$it" })
+            // the program too is named like a library, so the APK packer puts it with them (as liba0py.so)
+            eachFile { relativePath = RelativePath(true, "llama", if (name == "llama-server") "libllama-server.so" else name) }
+            includeEmptyDirs = false
+        }
+    }
     into(pythonUnpacked)
     // The checksum list of A0 Lite's files, from the pinned archive: the app's test compares the phone's copy with it.
     doLast {
@@ -225,6 +240,7 @@ androidComponents.onVariants { variant ->
         for (abi in pythonPackages.keys) into(abi) {
             from(File(pythonUnpacked, "$abi/prefix/lib")) { include("libpython3.14.so", "lib*_python.so") }
         }
+        into("arm64-v8a") { from(File(pythonUnpacked, "llama")) }
         into(outputDir)
     }, PythonSync::outputDir)
 }

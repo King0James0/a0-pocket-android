@@ -1,0 +1,272 @@
+package io.github.king0james0.a0pocket.lite
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.system.Os
+import android.system.OsConstants
+import android.webkit.MimeTypeMap
+import io.github.king0james0.a0pocket.api.PocketApiException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+
+/**
+ * M4, M5: what the model gets for a file the user gives A0 Lite. A picture goes as a picture. Gemini hears a recording
+ * and sees a video itself; for every other model a recording is written out (by OpenAI when the user's model runs on an
+ * OpenAI key, else by the phone's speech service) and a video becomes pictures and its sound as text.
+ */
+object LiteMedia {
+    /** One part for the model: the user's [file], the bytes to send ([data], a copy in the cache when it is another file), their [type]. */
+    data class Part(val file: File, val data: File, val type: String)
+
+    /** The parts, and the words that join the user's message. */
+    data class Given(val parts: List<Part>, val words: String? = null)
+
+    /** The whole request to Gemini may be 20 MB, and a file grows by a third on its way (base64). */
+    private const val GEMINI_BYTES = 14_000_000L
+    private val GEMINI_SOUND = setOf("wav", "mp3", "aiff", "aac", "ogg", "flac", "mpeg", "m4a", "opus")
+    private val GEMINI_VIDEO = setOf("video/mp4", "video/mpeg", "video/quicktime", "video/webm", "video/3gpp")
+    private const val OPENAI_BYTES = 25_000_000L
+    private val OPENAI_SOUND = setOf("flac", "mp3", "mp4", "mpeg", "mpga", "m4a", "ogg", "wav", "webm")
+    private const val RATE = 16_000                          // Hz, what the phone's speech service reads
+
+    const val NO_SPEECH = "This phone cannot write out voice notes in your language. The recording is sent as a file."
+
+    /** X2: the phone model reads text only; a picture would end its reply with an error, so it is told in its place. */
+    suspend fun given(context: Context, file: File): Given {
+        val given = forKind(context, file)
+        if (LiteModel.saved.value?.kind != LiteModel.Kind.PHONE || given.parts.isEmpty()) return given
+        given.parts.forEach { if (it.data != file) it.data.delete() }
+        return Given(emptyList(), listOfNotNull(given.words, A0Lite.UNSEEN).joinToString("\n"))
+    }
+
+    private suspend fun forKind(context: Context, file: File): Given = withContext(Dispatchers.IO) {
+        val ending = file.extension.lowercase()
+        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ending).orEmpty()
+        val gemini = LiteModel.saved.value?.kind == LiteModel.Kind.GEMINI && file.length() <= GEMINI_BYTES
+        when {
+            type.startsWith("audio/") ->
+                if (gemini && ending in GEMINI_SOUND) Given(listOf(Part(file, file, "audio/$ending")))
+                else Given(emptyList(), written(context, file)?.let { (by, words) -> "(voice note, written out by $by)\n$words".trim() } ?: NO_SPEECH)
+            type.startsWith("video/") ->
+                if (gemini && type in GEMINI_VIDEO) Given(listOf(Part(file, file, type)))
+                else stills(context, file).takeIf { it.isNotEmpty() }?.let { stills ->
+                    val words = if (hasSound(file)) written(context, file)?.second.orEmpty() else ""
+                    Given(stills.map { Part(file, it, "image/jpeg") },
+                        if (words.isEmpty()) "(video: ${stills.size} pictures from it)" else "(video: ${stills.size} pictures from it, and its sound as text)\n$words")
+                } ?: Given(emptyList())
+            else -> LiteFiles.forModel(context, file)?.let {
+                Given(listOf(Part(file, it, MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension.lowercase())!!)))
+            } ?: Given(emptyList())
+        }
+    }
+
+    /** At most 10 pictures of a video, one every 2 s or, for a longer one, spread over it. */
+    private fun stills(context: Context, video: File): List<File> {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(video.path)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0
+            val times = times(ms)
+            val folder = File(context.cacheDir, "pictures").apply { mkdirs() }
+            times.mapNotNull { at ->
+                r.getScaledFrameAtTime(at * 1000, MediaMetadataRetriever.OPTION_CLOSEST, 768, 768)?.let { frame ->
+                    File(folder, "${System.nanoTime()}.jpg").also { f -> f.outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 80, it) } }
+                }
+            }
+        } catch (_: RuntimeException) {                      // a file the phone cannot read as a video: it goes as a file only
+            emptyList()
+        } finally {
+            runCatching { r.release() }
+        }
+    }
+
+    internal fun times(ms: Long): List<Long> {
+        val n = ((ms + 1900) / 2000).coerceIn(1, 10)                // 10.02 s is a video of 10 s
+        return List(n.toInt()) { it * maxOf(2000, ms / n) }
+    }
+
+    private fun hasSound(video: File) = track(video) { _, format -> format != null }
+
+    /** Who wrote the sound out, and the words ("" when there are none); null when nobody can. */
+    private suspend fun written(context: Context, file: File): Pair<String, String>? {
+        val openAi = LiteModel.saved.value?.takeIf { it.kind == LiteModel.Kind.OPENAI }
+        if (openAi != null && file.extension.lowercase() in OPENAI_SOUND && file.length() <= OPENAI_BYTES) return "OpenAI" to openAi(openAi, file)
+        val sound = File(File(context.cacheDir, "pictures").apply { mkdirs() }, "${System.nanoTime()}.wav")
+        try {
+            if (!runCatching { decode(file, sound) }.getOrDefault(false)) return null
+            return if (openAi != null) "OpenAI" to openAi(openAi, sound)
+            else phone(context, sound)?.let { "this phone's speech service" to it }
+        } finally {
+            sound.delete()
+        }
+    }
+
+    private fun openAi(choice: LiteModel.Choice, sound: File): String {
+        val body = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("model", "gpt-transcribe")
+            .addFormDataPart("file", "sound.${sound.extension.lowercase()}", sound.asRequestBody("application/octet-stream".toMediaType())).build()
+        val request = Request.Builder().url(choice.url.trimEnd('/') + "/audio/transcriptions").header("User-Agent", "a0pocket")
+            .header("Authorization", "Bearer ${choice.key}").post(body).build()
+        try {
+            LiteModel.http.newBuilder().callTimeout(5, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build().newCall(request).execute().use { r ->
+                val text = r.body?.string().orEmpty()
+                if (!r.isSuccessful) throw LiteModel.Refused(r.code, LiteModel.said(text))
+                return (Json.parseToJsonElement(text).jsonObject["text"] as? JsonPrimitive)?.contentOrNull.orEmpty().trim()
+            }
+        } catch (e: Exception) {
+            throw PocketApiException(0, "not_written_out", "The sound was not written out. ${LiteModel.problem(choice.kind, choice.url, e)}")
+        }
+    }
+
+    /**
+     * The phone's own speech service on a file: the one on the phone first, then its default one, asked to stay offline.
+     * A service that does not take a file opens the microphone instead: its words are then not the recording's, so an
+     * answer counts only when the service read the file (the place in the open file is shared with it).
+     */
+    private suspend fun phone(context: Context, sound: File): String? = withContext(Dispatchers.Main) {
+        val services = listOfNotNull(
+            { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.takeIf { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
+            { SpeechRecognizer.createSpeechRecognizer(context) }.takeIf { SpeechRecognizer.isRecognitionAvailable(context) })
+        services.firstNotNullOfOrNull { service ->
+            ParcelFileDescriptor.open(sound, ParcelFileDescriptor.MODE_READ_ONLY).use { open ->
+                Os.lseek(open.fileDescriptor, WAV_HEAD.toLong(), OsConstants.SEEK_SET)
+                val words = withTimeoutOrNull(sound.length() / (RATE * 2 / 1000) + 60_000) { listen(service(), open) }
+                words?.takeIf { Os.lseek(open.fileDescriptor, 0, OsConstants.SEEK_CUR) > WAV_HEAD }
+            }
+        }
+    }
+
+    private suspend fun listen(service: SpeechRecognizer, sound: ParcelFileDescriptor): String? = try {
+        suspendCancellableCoroutine { done ->
+            val words = mutableListOf<String>()
+            fun add(results: Bundle?) { results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { words += it.trim() } }
+            fun end(said: String?) { if (done.isActive) done.resume(said) }
+            service.setRecognitionListener(object : RecognitionListener {
+                override fun onSegmentResults(segment: Bundle) = add(segment)
+                override fun onEndOfSegmentedSession() = end(words.joinToString(" "))
+                override fun onResults(results: Bundle?) { add(results); end(words.joinToString(" ")) }
+                override fun onError(error: Int) = end(when {
+                    words.isNotEmpty() -> words.joinToString(" ")
+                    error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
+                    else -> null
+                })
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+            service.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, sound)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
+                .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE))
+        }
+    } finally {
+        service.destroy()
+    }
+
+    /** Runs [use] on the file's first sound track; its format is null when there is none. */
+    private fun <T> track(file: File, use: (MediaExtractor, MediaFormat?) -> T): T {
+        val from = MediaExtractor()
+        try {
+            from.setDataSource(file.path)
+            val n = (0 until from.trackCount).firstOrNull { from.getTrackFormat(it).getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/") }
+            n?.let(from::selectTrack)
+            return use(from, n?.let(from::getTrackFormat))
+        } catch (e: IOException) {
+            return use(from, null)
+        } finally {
+            from.release()
+        }
+    }
+
+    private const val WAV_HEAD = 44
+
+    /** The file's sound as a WAV of 16-bit samples, one channel, [RATE] a second; false when it has none. */
+    private fun decode(file: File, to: File): Boolean = track(file) { from, format ->
+        if (format == null) return@track false
+        val codec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+        try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            val info = MediaCodec.BufferInfo()
+            var read = false
+            var samples = 0L
+            var place = 0.0                                  // where the next sample to write is, in samples of the source
+            var seen = 0L
+            var last = 0f
+            to.outputStream().buffered().use { out ->
+                out.write(ByteArray(WAV_HEAD))
+                while (true) {
+                    if (!read) codec.dequeueInputBuffer(10_000).takeIf { it >= 0 }?.let { i ->
+                        val size = from.readSampleData(codec.getInputBuffer(i)!!, 0)
+                        if (size < 0) { codec.queueInputBuffer(i, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); read = true }
+                        else { codec.queueInputBuffer(i, 0, size, from.sampleTime, 0); from.advance() }
+                    }
+                    val o = codec.dequeueOutputBuffer(info, 10_000)
+                    if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        channels = codec.outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                        rate = codec.outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    }
+                    if (o < 0) continue
+                    val pcm = codec.getOutputBuffer(o)!!.apply { position(info.offset); limit(info.offset + info.size) }.order(ByteOrder.nativeOrder()).asShortBuffer()
+                    repeat(pcm.remaining() / channels) {
+                        var now = 0f
+                        repeat(channels) { now += pcm.get() }
+                        now /= channels
+                        while (place <= seen) {                // between this sample and the one before
+                            val s = (now + (last - now) * (seen - place).toFloat()).toInt().coerceIn(-32768, 32767)
+                            out.write(s and 255); out.write(s shr 8 and 255)
+                            samples++; place += rate.toDouble() / RATE
+                        }
+                        last = now; seen++
+                    }
+                    codec.releaseOutputBuffer(o, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            }
+            java.io.RandomAccessFile(to, "rw").use { it.write(head(samples * 2)) }
+            samples > 0
+        } finally {
+            codec.release()
+        }
+    }
+
+    private fun head(bytes: Long): ByteArray = ByteBuffer.allocate(WAV_HEAD).order(ByteOrder.LITTLE_ENDIAN)
+        .put("RIFF".toByteArray()).putInt((36 + bytes).toInt()).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1)
+        .putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(bytes.toInt()).array()
+}

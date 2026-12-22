@@ -2,6 +2,7 @@ package io.github.king0james0.a0pocket.lite
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.net.http.X509TrustManagerExtensions
 import io.github.king0james0.a0pocket.pairing.Pairing
 import io.github.king0james0.a0pocket.util.LogCollector
 import io.github.king0james0.a0pocket.util.Sealed
@@ -20,10 +21,18 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
+import java.net.ConnectException
 import java.net.URI
+import java.security.MessageDigest
+import java.security.cert.Certificate
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import javax.crypto.SecretKey
+import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLException
+import javax.net.ssl.X509TrustManager
 
 /**
  * L5: the model A0 Lite uses on this phone. The provider, its address, the model and the key are kept as ONE text
@@ -38,22 +47,38 @@ object LiteModel {
         CHATGPT("chatgpt", "ChatGPT plan", "https://api.openai.com/v1"),        // L6: signed in, no key (ChatGpt.kt)
         GEMINI("gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta"),   // the bundled plugin a0lite/gemini
         GROK("xai", "Grok", "https://api.x.ai/v1"),                             // A0 Lite's own `xai` entry
-        OWN("own", "Own server", "");                                           // any chat-completions server
+        OWN("own", "Own server", ""),                                           // any chat-completions server
+        PHONE("phone", "This phone", "");                                       // X2: PhoneModel; its address is made at each start
 
         /** Where A0 Lite reads the key: `$<NAME>_API_KEY` (its extensions/llm.py). */
         val variable get() = id.uppercase() + "_API_KEY"
     }
 
-    data class Choice(val kind: Kind, val url: String, val model: String, val key: String)
+    /** [cert]: the one certificate (base64) the user trusts for a model server on this phone, X1; "" = the system decides. */
+    data class Choice(val kind: Kind, val url: String, val model: String, val key: String, val cert: String = "")
 
     class Refused(val status: Int, val said: String) : Exception("$status $said")
+
+    /** X1: a server on this phone that shows a certificate of its own, [cert]; [changed]: another one was trusted before. */
+    class Untrusted(val cert: String, val changed: Boolean) : CertificateException("not trusted")
 
     /** The same sentence as pocket.py's HTTP, which refuses such an address again in Python. */
     const val HTTP_REFUSED = "This address starts with http://. A0 Pocket needs https://. " +
         "Put your model server behind HTTPS: Tailscale's HTTPS, or a reverse proxy that has a certificate."
+    /** X1: the one address that may be http: this phone itself. pocket.py has the same rule (LOCAL). */
+    private val LOCAL_HTTP = Regex("^http(://127\\.0\\.0\\.1(:\\d+)?(/.*)?)$", RegexOption.IGNORE_CASE)
+    private val LOCALHOST = Regex("^(https?://)?localhost([:/].*)?$", RegexOption.IGNORE_CASE)
+    const val LOCAL_OPEN = "Can your model app use https? If it can, turn that on and type https:// here. It is safer. " +
+        "Any app on this phone can reach this model through the open http address."
+    const val NOT_LOCALHOST = "Type 127.0.0.1 in place of localhost."
+    const val NOBODY = "No model answers at this address. Is your model app running?"
+    const val OWN_CERT = "This model server uses its own certificate. Trust it only if it is your model app on this phone."
+    /** The same sentence as pocket.py's CHANGED. */
+    const val CHANGED_CERT = "The certificate changed since you trusted it. Trust the new one only if you changed your model app."
     /** The `anthropic-version` header of the pinned A0 Lite's a0lite/anthropic plugin, so "Test" asks as it does. */
     const val ANTHROPIC_VERSION = "2026-10-21"
 
+    private const val LOCAL = "127.0.0.1"
     private const val FILE = "a0pocket_model"
     private const val K_SEALED = "sealed"
     private const val ALIAS = "a0pocket_model"
@@ -96,14 +121,49 @@ object LiteModel {
         _saved.value = null
     }
 
-    /** The address "Test" and A0 Lite use: a named provider's own; for an own server the typed one, https only. */
-    fun address(kind: Kind, typed: String): Result<String> =
-        if (kind != Kind.OWN) Result.success(base(kind))
-        else if (typed.isBlank()) Result.failure(Pairing.Refused("Type your model server's address, like https://host/v1."))
-        else Pairing.url(typed, HTTP_REFUSED)
+    fun isLocalHttp(typed: String) = LOCAL_HTTP.matches(typed.trim())
+
+    /** The address "Test" and A0 Lite use: a named provider's own; for an own server the typed one, https only but on this phone. */
+    fun address(kind: Kind, typed: String): Result<String> {
+        if (kind != Kind.OWN) return Result.success(base(kind))
+        if (typed.isBlank()) return Result.failure(Pairing.Refused("Type your model server's address, like https://host/v1."))
+        if (LOCALHOST.matches(typed.trim())) return Result.failure(Pairing.Refused(NOT_LOCALHOST))
+        val local = LOCAL_HTTP.find(typed.trim()) ?: return Pairing.url(typed, HTTP_REFUSED)
+        return Pairing.url("https" + local.groupValues[1]).map { "http" + it.removePrefix("https") }
+    }
+
+    /**
+     * X1: the client for a server on this phone. What the system trusts stays trusted; else only the certificate [cert] is,
+     * compared byte for byte, so a changed one is refused. The pin goes into no store and is for 127.0.0.1 alone.
+     */
+    internal fun local(cert: String): OkHttpClient {
+        val system = checkNotNull(http.x509TrustManager)
+        fun pinned(c: Certificate) = Base64.getEncoder().encodeToString(c.encoded).let { if (it == cert) null else it }
+        val trust = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = throw CertificateException("no client certificates")
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                val other = pinned(chain[0]) ?: return
+                try {
+                    X509TrustManagerExtensions(system).checkServerTrusted(chain, authType, LOCAL)
+                } catch (_: CertificateException) {
+                    throw Untrusted(other, changed = cert.isNotEmpty())
+                }
+            }
+        }
+        val tls = SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }
+        return http.newBuilder().sslSocketFactory(tls.socketFactory, trust)
+            .hostnameVerifier { host, session -> pinned(session.peerCertificates[0]) == null || http.hostnameVerifier.verify(host, session) }.build()
+    }
+
+    fun untrusted(e: Throwable): Untrusted? = generateSequence(e) { it.cause }.filterIsInstance<Untrusted>().firstOrNull()
+
+    /** A certificate's SHA-256 as other tools show it: pairs of hex digits with colons. */
+    fun fingerprint(cert: String): String = MessageDigest.getInstance("SHA-256").digest(Base64.getDecoder().decode(cert)).joinToString(":") { "%02X".format(it) }
 
     /** "Test": the provider's list of models, by ONE GET with the headers A0 Lite sends. No tokens are spent. */
-    suspend fun models(kind: Kind, url: String, key: String): List<String> = withContext(Dispatchers.IO) {
+    suspend fun models(kind: Kind, url: String, key: String, cert: String = ""): List<String> = withContext(Dispatchers.IO) {
+        val http = if (URI(url).host == LOCAL) local(cert) else http
         val path = when (kind) { Kind.CLAUDE -> "/models?limit=1000"; Kind.GEMINI -> "/models?pageSize=1000"; else -> "/models" }
         val request = Request.Builder().url(url.trimEnd('/') + path).header("User-Agent", "a0pocket")
         when {
@@ -142,6 +202,8 @@ object LiteModel {
     /** The one sentence a person sees after "Test". */
     fun problem(kind: Kind, url: String, e: Throwable): String {
         val host = runCatching { URI(url).host }.getOrNull() ?: url
+        untrusted(e)?.let { return "${if (it.changed) CHANGED_CERT else OWN_CERT} Fingerprint (SHA-256): ${fingerprint(it.cert)}" }
+        if (host == LOCAL && e is ConnectException) return NOBODY
         return when (e) {
             is Pairing.Refused -> e.message.orEmpty()
             is Refused -> when (e.status) {
@@ -162,22 +224,27 @@ object LiteModel {
         val providers = (config["providers"] as? JsonObject).orEmpty()
         val mine = (providers[c.kind.id] as? JsonObject).orEmpty() + buildMap {
             put("url", JsonPrimitive(c.url))
-            if (c.kind == Kind.OWN) put("title", JsonPrimitive("Own server"))
+            if (c.kind == Kind.OWN || c.kind == Kind.PHONE) put("title", JsonPrimitive(c.kind.label))
             if (c.kind == Kind.OPENAI) put("api", JsonPrimitive("responses"))
+            if (c.kind == Kind.CLAUDE) put("api", JsonPrimitive("claude"))
+            if (c.kind == Kind.GEMINI) put("api", JsonPrimitive("google"))
             if (c.kind == Kind.CHATGPT) { put("title", JsonPrimitive("ChatGPT plan")); put("api", JsonPrimitive("chatgpt")) }
         }
-        return JsonObject(config + mapOf(
+        // A0 Lite shortens a chat at 150,000 tokens; the phone model holds far fewer
+        val context = if (c.kind != Kind.PHONE) emptyMap() else
+            mapOf("context" to buildJsonObject { put("compact", PhoneModel.CONTEXT * 6 / 10); put("limit", PhoneModel.CONTEXT * 9 / 10) })
+        return JsonObject(config - "context" + context + mapOf(
             "provider" to JsonPrimitive(c.kind.id),
             "model" to JsonPrimitive(c.model),
             "providers" to JsonObject(providers + (c.kind.id to JsonObject(mine))),
         ))
     }
 
-    private fun encode(c: Choice) = buildJsonObject { put("kind", c.kind.name); put("url", c.url); put("model", c.model); put("key", c.key) }.toString()
+    private fun encode(c: Choice) = buildJsonObject { put("kind", c.kind.name); put("url", c.url); put("model", c.model); put("key", c.key); put("cert", c.cert) }.toString()
 
     private fun decode(text: String): Choice {
         val o = Json.parseToJsonElement(text).jsonObject
-        return Choice(Kind.valueOf(o.str("kind")!!), o.str("url")!!, o.str("model")!!, o.str("key")!!)
+        return Choice(Kind.valueOf(o.str("kind")!!), o.str("url")!!, o.str("model")!!, o.str("key")!!, o.str("cert").orEmpty())
     }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull

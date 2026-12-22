@@ -58,7 +58,7 @@ class A0LiteModelTest {
     private fun url(kind: Kind) = LiteModel.address(kind, stub.url).getOrThrow()
 
     @Test fun testAsksEachProviderAsA0LiteDoes() = runBlocking {
-        for (kind in Kind.entries - Kind.CHATGPT) {                // a plan signs in, no key: A0LiteChatGptTest
+        for (kind in Kind.entries - Kind.CHATGPT - Kind.PHONE) {   // a plan signs in, no key: A0LiteChatGptTest; the phone's own has no Test
             stub.heads.clear()
             assertEquals(kind.label, listOf("stub-1"), LiteModel.models(kind, url(kind), "${StubModel.PLANTED}-${kind.id}"))
             val (path, h) = stub.heads.single()
@@ -101,7 +101,7 @@ class A0LiteModelTest {
     }
 
     @Test fun pythonRefusesAnHttpAddressAndSaysWhatToDoWithNoModel() = runBlocking {
-        LiteModel.save(Choice(Kind.OWN, "http://127.0.0.1:9/v1", "stub-1", ""))   // past the page, straight into the store
+        LiteModel.save(Choice(Kind.OWN, "http://llm.example.com:9/v1", "stub-1", ""))   // past the page, straight into the store
         LiteLink.restart()
         val (_, refused) = turn(null, "hello")
         assertEquals(LiteModel.HTTP_REFUSED, errors(refused))

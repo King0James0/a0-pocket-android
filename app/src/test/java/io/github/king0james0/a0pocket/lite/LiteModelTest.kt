@@ -67,6 +67,27 @@ class LiteModelTest {
         assertEquals(Kind.GROK.url, LiteModel.address(Kind.GROK, "http://ignored").getOrThrow())
     }
 
+    /** X1: http only for this phone itself, and the bridge agrees on each address. */
+    @Test
+    fun aModelServerOnThisPhoneMayBeHttp() {
+        val pocket = File("src/main/python-app/pocket.py").readText()
+        val python = Regex(Regex("""LOCAL = re\.compile\(r"(.*?)"\)""").find(pocket)!!.groupValues[1])
+        for (url in listOf("http://127.0.0.1:8080/v1", "http://127.0.0.1", "https://127.0.0.1:8443/v1")) {
+            assertEquals(url, LiteModel.address(Kind.OWN, " $url/ ").getOrThrow())
+            assertTrue(url, url.startsWith("https://") || python.matchesAt(url, 0))
+        }
+        for (url in listOf("http://llm.example.com:8080/v1","http://127.0.0.1.example.com/v1", "http://127.0.0.1@example.com/v1",
+            "http://127.0.0.10:80", "http://127.0.0.1:80@example.com/")) {
+            assertEquals(url, LiteModel.HTTP_REFUSED, LiteModel.address(Kind.OWN, url).exceptionOrNull()?.message)
+            assertTrue(url, !LiteModel.isLocalHttp(url) && !python.matchesAt(url, 0))
+        }
+        for (url in listOf("http://localhost:8080/v1", "https://localhost", "localhost:8080"))
+            assertEquals(url, LiteModel.NOT_LOCALHOST, LiteModel.address(Kind.OWN, url).exceptionOrNull()?.message)
+        assertTrue("the same sentence for a changed certificate", "CHANGED = \"${LiteModel.CHANGED_CERT}\"" in pocket)
+        assertEquals("BA:78:16:BF", LiteModel.fingerprint(java.util.Base64.getEncoder().encodeToString("abc".toByteArray())).take(11))
+        assertEquals(LiteModel.NOBODY, LiteModel.problem(Kind.OWN, "https://127.0.0.1:9/v1", java.net.ConnectException("refused")))
+    }
+
     @Test
     fun pythonRefusesWithTheSameSentence() {
         val pocket = File("src/main/python-app/pocket.py").readText()

@@ -47,13 +47,13 @@ To update, install a newer APK from this repo's Releases over the old one.
 ## What it does not do
 
 - No notification while the app is closed. New replies and task results wait in the "What is new" list.
-- No plain `http://`, and no "trust any certificate" switch.
+- No plain `http://` to any other computer, and no "trust any certificate" switch. Only a model app on the phone itself (`127.0.0.1`) can use `http://`, with a warning, or a certificate of its own that you trust by its fingerprint.
 - It does not talk to Agent Zero without the plugin, and it does not change any of Agent Zero's own files.
 - One server at a time.
 
 ## Privacy
 
-- **HTTPS only.** Cleartext traffic is off in the app's network rules. A release build trusts only the phone's system certificates.
+- **HTTPS only.** Cleartext traffic is off in the app's network rules, except to the phone itself (`127.0.0.1`). A release build trusts only the phone's system certificates, plus the one certificate of a model app on the phone that you trust yourself.
 - **The key stays on the phone.** Pairing gives the phone its own key. The phone keeps the server address and that key sealed with a key from Android's Keystore. They are left out of cloud backups and device transfers. The plugin stores only a SHA-256 of the key.
 - **No tracking.** The app sends nothing to anyone but your own Agent Zero and the SSH host you set.
 - **Permissions:** the camera (to scan the pairing QR code) and the microphone (voice messages). The app asks for each one the first time you use that feature. Attachments and the profile photo use Android's own picker, so the app gets only the file you pick.

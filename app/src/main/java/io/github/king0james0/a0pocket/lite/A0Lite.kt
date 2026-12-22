@@ -42,7 +42,8 @@ object A0Lite {
     /** Debug builds only: a test's throwaway certificate authority, trusted by Python next to Android's own. */
     const val TEST_CA = "a0lite-test-ca.pem"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
-    private val extensions = listOf("pocket.py", "responses.py")   // the bridge; OpenAI's Responses API (P-1 = A)
+    /** The bridge; OpenAI's Responses API (P-1 = A); web search at OpenAI, Anthropic and Google (S1-S3). */
+    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py")
 
     fun home(context: Context) = File(context.filesDir, "a0lite")       // A0LITE_HOME: chats, config, the session socket
     fun work(context: Context) = File(context.filesDir, "work")         // the folder the agent works in
@@ -61,10 +62,12 @@ object A0Lite {
         for (name in extensions) File(python, "app/$name").copyTo(File(root, "extensions/$name"), overwrite = true)
         val file = File(root, "config.json")
         var config = runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
-        LiteModel.saved.value?.let {
+        LiteModel.saved.value?.let { kept -> if (kept.kind == LiteModel.Kind.PHONE) PhoneModel.start(context, kept) else kept }?.let {
+            if (it.kind == LiteModel.Kind.PHONE) Os.setenv("A0POCKET_PHONE_MODEL", "1", true)
             config = LiteModel.configure(config, it)
             val key = if (it.kind == LiteModel.Kind.CHATGPT) ChatGpt.account.value?.access.orEmpty() else it.key   // L6: the app renews it (LiteLink)
             Os.setenv(it.kind.variable, key, true)
+            Os.setenv("A0POCKET_CERT", it.cert, true)                      // X1: pocket.py trusts it for 127.0.0.1 alone
         }
         val plugins = (config["plugins"] as? JsonObject).orEmpty() + turnedOff.associateWith { JsonPrimitive(false) }
         file.writeText(JsonObject(config + ("plugins" to JsonObject(plugins))).toString())

@@ -20,6 +20,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.FileProvider
@@ -28,6 +29,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.lite.A0Lite
 import io.github.king0james0.a0pocket.lite.LiteLink
+import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.ui.chats.ChatThreadScreen
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -153,6 +155,19 @@ class A0LiteFilesTest {
         assertTrue("CONTROL: a model that sees gets no sentence", count(LiteLink.BLIND) == 0)
     }
 
+    /** M4, M5 on the screen; what the model gets is A0LiteMediaTest's. */
+    @Test fun aVideoAndAVoiceNoteShowAsTheirRows() {
+        fun asset(name: String) = given(name) { f -> test.context.assets.open(name).use { i -> f.outputStream().use(i::copyTo) } }
+        send("what is this?", asset("clip.mp4"), asset("tone.m4a"))
+        waitFor("the reply") { count("I see a picture.") > 0 }
+        waitFor("the rows") { described("Play the video") == 1 && described("Play the voice note") == 1 }
+        assertTrue("what was sent", count("(video: 5 pictures from it") == 1)
+        shot("6-video")
+        ui.onNodeWithContentDescription("Play the video").performScrollTo().performClick()
+        waitFor("the player") { described("Close") > 0 }
+        ui.onNodeWithContentDescription("Close").performClick()
+    }
+
     /** "Send now" (James, 2026-12-21: "I like this feature"): the message joins the running turn and stops nothing. */
     @Test fun sendNowJoinsTheRunningTurn() {
         say("slow please")
@@ -182,6 +197,20 @@ class A0LiteFilesTest {
         assertEquals("the reply stopped", 0, count("slow39"))
         ui.onNodeWithText("Allow").performClick()
         waitFor("the reply") { count("The tool said") > 0 }
+    }
+
+    /** S1 on the screen; the three providers are A0LiteSearchTest's. */
+    @Test fun aSearchedReplyShowsItsSourcesAsLinks() {
+        LiteModel.save(LiteModel.Choice(LiteModel.Kind.OPENAI, stub.url, "stub-1", StubModel.PLANTED))
+        try {
+            say("what is the btc price?")
+            waitFor("the reply") { count("BTC is up today.") > 0 && count("Tokens: last reply") > 0 }
+            waitFor("its source") { count("Sources:") > 0 && count("BTC today") > 0 }
+            shot("7-sources")
+            assertEquals("a link, not its address", 0, count("example.com"))
+        } finally {
+            LiteModel.clear()
+        }
     }
 
     @Test fun aModelThatCannotSeeSaysSoOnceAndStillAnswers() {

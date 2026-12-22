@@ -9,7 +9,7 @@ request is whole (`store: false`): the conversation is sent every time, as with 
 import functools
 import json
 
-from extensions import llm
+from extensions import llm, search
 
 KEPT = "responses.calls"  # in the `_extras` of a reply that called tools: its call items as they came
 USAGE = "https://chatgpt.com/settings/usage"
@@ -75,15 +75,20 @@ async def stream(provider: llm.Provider, body: dict):
 
 
 async def respond(provider: llm.Provider, model: str, messages: list[dict], on_text, tools, grouped: bool = False) -> dict:
-    """`POST /responses`, streamed. `grouped`: a ChatGPT plan's sign-in, which takes tools only in a namespace."""
+    """The reply, with OpenAI's web search where the model or the plan allows it."""
+    return await search.asked(provider, model, lambda searching: ask(provider, model, messages, on_text, tools, grouped, searching))
+
+
+async def ask(provider: llm.Provider, model: str, messages: list[dict], on_text, tools, grouped: bool, searching: bool) -> dict:
+    """`POST /responses`, streamed. `grouped`: a ChatGPT plan's sign-in, which takes functions only in a namespace."""
     llm.usage.clear()
     instructions, given = items(messages)
     body = {"model": model, "input": given, "stream": True, "store": False}
     if instructions:
         body["instructions"] = instructions
-    if tools:
-        body["tools"] = functions(tools, grouped)
-    reply, reasoning, calls, done, ended = {"role": "assistant", "content": ""}, "", {}, [], False
+    if offered := (functions(tools, grouped) if tools else []) + [{"type": "web_search"}] * searching:
+        body["tools"] = offered
+    reply, reasoning, calls, done, ended, sources = {"role": "assistant", "content": ""}, "", {}, [], False, {}
     async for event in stream(provider, {**body, **provider.body}):
         kind = event.get("type", "")
         if kind == "error" or kind == "response.failed":
@@ -96,6 +101,9 @@ async def respond(provider: llm.Provider, model: str, messages: list[dict], on_t
             if text := event["delta"] if reply["content"] else event["delta"].lstrip():  # a reply does not start with white space
                 reply["content"] += text
                 on_text(text)
+        elif kind == "response.output_text.annotation.added":
+            if (page := event["annotation"]).get("type") == "url_citation":
+                sources.setdefault(page["url"], page.get("title") or "")
         elif kind == "response.reasoning_summary_text.delta":
             reasoning += event["delta"]
         elif kind in ("response.output_item.added", "response.output_item.done") and event["item"].get("type") == "function_call":
@@ -120,6 +128,7 @@ async def respond(provider: llm.Provider, model: str, messages: list[dict], on_t
         reply["tool_calls"] = list(calls.values())
         if len(done) == len(calls):
             reply["_extras"] = {KEPT: done}
+    search.cite(reply, sources, on_text)
     return llm.thought(reply, reasoning)
 
 

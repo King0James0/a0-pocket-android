@@ -89,7 +89,8 @@ class A0LiteTest {
             .associate { it.relativeTo(tree).invariantSeparatorsPath to sha256(it) }
         assertEquals("A0 Lite's files are byte-equal to the pinned release", pinned, found)
         val extensions = File(A0Lite.root(app), "extensions").listFiles { f -> f.isFile }.orEmpty().map { it.name }
-        assertEquals("the app's two extensions are the only files between A0 Lite and the app", listOf("pocket.py", "responses.py"), extensions.sorted())
+        assertEquals("the app's own extensions are the only files between A0 Lite and the app",
+            listOf("claude.py", "gemini.py", "pocket.py", "responses.py", "search.py"), extensions.sorted())
         for (name in extensions) assertEquals("$name is the app's own", sha256(File(python, "app/$name")), sha256(File(A0Lite.root(app), "extensions/$name")))
     }
 
@@ -97,10 +98,10 @@ class A0LiteTest {
         val events = mutableListOf<JsonObject>()
         val job = launch(start = CoroutineStart.UNDISPATCHED) { LiteLink.events.collect { events += it } }
         val id = LiteBackend.send(null, "slow please", emptyList()).contextId
-        withTimeout(60_000) { while (events.none { it.str("event") == "delta" }) delay(50) }
         LiteBackend.history(id)                                    // 0.19.0 saves the chat a moment later: it must not be "gone"
         assertEquals("CONTROL: a chat that is not there is", "chat_not_found",
             (runCatching { LiteBackend.history("no-such-chat") }.exceptionOrNull() as? io.github.king0james0.a0pocket.api.PocketApiException)?.code)
+        withTimeout(60_000) { while (events.none { it.str("event") == "delta" }) delay(50) }
         val began = System.currentTimeMillis()
         LiteBackend.stop(id)
         withTimeout(10_000) { while (events.none { it.str("event") == "busy" && it.bool("running") == false }) delay(50) }

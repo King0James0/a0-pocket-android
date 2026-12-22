@@ -41,13 +41,17 @@ import kotlin.concurrent.thread
  * - any other user message: one terminal call, `ls` plus a check that the key is not in the shell;
  * - after a tool result: "The tool said: " and the start of what it printed.
  */
-class StubModel(private val delayMs: Long = 0) {
+class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, private val plain: Boolean = false, at: Int = 0) {
     data class Seen(val auth: String?, val messages: Int, val last: String)
 
     val requests = CopyOnWriteArrayList<Seen>()
     /** Every request's path and headers, and every POST's path and body. */
     val heads = CopyOnWriteArrayList<Pair<String, Map<String, String>>>()
     val bodies = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+    /** S1-S3: the `error` a request with a search tool is refused with; null = "btc price" is answered with a search. */
+    @Volatile var noSearch: String? = null
+    /** M5: the body of every request to have a sound written out. */
+    val sounds = CopyOnWriteArrayList<ByteArray>()
     /** M3: a model that refuses every request that holds a picture. */
     @Volatile var blind = false
     val caPem: String
@@ -56,15 +60,15 @@ class StubModel(private val delayMs: Long = 0) {
 
     init {
         val ca = ThrowawayCa()
-        val leaf = ca.issue()
+        val leaf = own ?: ca.issue()                             // X1: [own] = a model app's self-signed one, [plain] = http
         caPem = ca.pem
         val password = "throwaway".toCharArray()
         val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
-            load(null); setKeyEntry("leaf", leaf.keys.private, password, arrayOf(leaf.certificate, ca.certificate))
+            load(null); setKeyEntry("leaf", leaf.keys.private, password, if (own != null) arrayOf(own.certificate) else arrayOf(leaf.certificate, ca.certificate))
         }
         val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, password) }
         val tls = SSLContext.getInstance("TLS").apply { init(managers.keyManagers, null, null) }
-        server = tls.serverSocketFactory.createServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+        server = (if (plain) javax.net.ServerSocketFactory.getDefault() else tls.serverSocketFactory).createServerSocket(at, 50, InetAddress.getByName("127.0.0.1"))
         port = server.localPort
         thread(isDaemon = true, name = "stub-model") {
             while (!server.isClosed) {
@@ -74,7 +78,7 @@ class StubModel(private val delayMs: Long = 0) {
         }
     }
 
-    val url get() = "https://127.0.0.1:$port/v1"
+    val url get() = "http${if (plain) "" else "s"}://127.0.0.1:$port/v1"
 
     fun close() = server.close()
 
@@ -84,9 +88,17 @@ class StubModel(private val delayMs: Long = 0) {
         val body = ByteArray(headers["content-length"]?.toInt() ?: 0).also { var n = 0; while (n < it.size) n += input.read(it, n, it.size - n) }
         val path = head.firstOrNull()?.split(" ")?.getOrNull(1).orEmpty()
         heads += path to headers
+        if (path.endsWith("/audio/transcriptions")) {                    // M5: OpenAI's speech to text
+            sounds += body
+            return send(out, "200 OK", "application/json", """{"text":"buy milk and eggs"}""")
+        }
         auth.answer(path, String(body), headers["authorization"])?.let { (status, json) -> return send(out, status, "application/json", json) }
         if (listOf("authorization", "x-goog-api-key").any { BAD_KEY in headers[it].orEmpty() })
             return send(out, "401 Unauthorized", "application/json", """{"error":{"message":"the stub refused this key"}}""")
+        if (path == "/file") {                                              // X2: a file server
+            out.write("HTTP/1.1 200 OK\r\nContent-Length: ${FILE.size}\r\nConnection: close\r\n\r\n".toByteArray())
+            out.write(FILE); return out.flush()
+        }
         if (head.firstOrNull()?.startsWith("GET") == true) return send(out, "200 OK", "application/json", when {
             "/v1beta/models" in path -> """{"models":[{"name":"models/stub-1","supportedGenerationMethods":["generateContent"]}]}"""
             "/models/" in path -> """{"id":"stub-1","max_tokens":1024}"""            // Claude: one model, for its max_tokens
@@ -94,6 +106,16 @@ class StubModel(private val delayMs: Long = 0) {
         })
         val asked = Json.parseToJsonElement(String(body)).jsonObject
         bodies += path to asked
+        noSearch?.let { said -> if (listOf("\"web_search\"", "googleSearch").any { it in String(body) }) return send(out, "400 Bad Request", "application/json", """{"error":$said}""") }
+        if ("btc price" in String(body)) when {                              // S1-S3
+            path.endsWith("/responses") -> return stream(out, SEARCH_OPENAI)
+            ":streamGenerateContent" in path -> return stream(out, if (noSearch == null) SEARCH_GEMINI else GEMINI)
+            path.endsWith("/messages") -> return stream(out, when {
+                noSearch != null || "\"tool_result\"" in String(body) -> CLAUDE
+                "mixed" in String(body) -> SEARCH_MIXED
+                else -> SEARCH_CLAUDE
+            })
+        }
         when {
             path.endsWith("/messages") -> return stream(out, CLAUDE)
             ":streamGenerateContent" in path -> return stream(out, GEMINI)
@@ -309,7 +331,8 @@ class StubModel(private val delayMs: Long = 0) {
         const val CAT_REPLY = "Here is your cat.\n\n![cat](sandbox:$WORK/cat.png)\n\n[Download the cat](sandbox:$WORK/cat.png)\n\n" +
             "The list is [notes.txt](notes.txt). The key is in $WORK/secret.txt."
         const val COMMAND = "ls; echo key-lines=$(env | grep -c STUB_API_KEY); seq 1 12"    // seq: output long enough to fold
-        /** L5's planted key: it must reach the stub, and no command, file or log. */
+        val FILE = ByteArray(3_000_000) { (it * 7).toByte() }
+        /** L5's planted key:it must reach the stub, and no command, file or log. */
         const val PLANTED = "sk-a0p10-planted-7f3a9c51"
         /** A key the stub answers with 401. */
         const val BAD_KEY = "bad-key"
@@ -324,6 +347,49 @@ class StubModel(private val delayMs: Long = 0) {
             """{"type":"content_block_stop","index":0}""",
             """{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":20}}""",
             """{"type":"message_stop"}""",
+        )
+        private const val PAGE = """"url":"https://example.com/btc_(coin)","title":"BTC [today]""""
+        private val SEARCH_OPENAI = listOf(
+            """{"type":"response.output_item.added","output_index":0,"item":{"type":"web_search_call","id":"ws_1","status":"in_progress"}}""",
+            """{"type":"response.web_search_call.searching","output_index":0,"item_id":"ws_1"}""",
+            """{"type":"response.output_item.done","output_index":0,"item":{"type":"web_search_call","id":"ws_1","status":"completed","action":{"type":"search","query":"btc price"}}}""",
+            """{"type":"response.output_text.delta","item_id":"msg_1","delta":"BTC is up today."}""",
+            """{"type":"response.output_text.annotation.added","item_id":"msg_1","annotation":{"type":"url_citation","start_index":0,"end_index":3,$PAGE}}""",
+            """{"type":"response.output_text.annotation.added","item_id":"msg_1","annotation":{"type":"url_citation","start_index":4,"end_index":6,$PAGE}}""",
+            """{"type":"response.completed","response":{"usage":{"input_tokens":100,"output_tokens":20,"total_tokens":120}}}""",
+        )
+        /** What Claude's API must get back exactly as it came (the last piece of text and its citation joined). */
+        const val CLAUDE_KEPT = """[{"type":"thinking","thinking":"look it up","signature":"sig-1"},""" +
+            """{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{"query":"btc price"}},""" +
+            """{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result",$PAGE,"encrypted_content":"enc-1","page_age":null}]},""" +
+            """{"type":"text","text":"BTC is up today.","citations":[{"type":"web_search_result_location",$PAGE,"encrypted_index":"ei-1","cited_text":"BTC up"}]}]"""
+        private fun claude(vararg blocks: String, stop: String) =
+            listOf("""{"type":"message_start","message":{"usage":{"input_tokens":100,"output_tokens":1}}}""") + blocks +
+                listOf("""{"type":"message_delta","delta":{"stop_reason":"$stop"},"usage":{"output_tokens":20}}""", """{"type":"message_stop"}""")
+        private const val STOP = """{"type":"content_block_stop","index":0}"""
+        private const val QUERY = """{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srvtoolu_1","name":"web_search","input":{}}}"""
+        private const val QUERY_1 = """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\": \"btc"}}"""
+        private const val QUERY_2 = """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":" price\"}"}}"""
+        private val SEARCH_CLAUDE = claude(
+            """{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"look it up"}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig-1"}}""", STOP, QUERY, QUERY_1, QUERY_2, STOP,
+            """{"type":"content_block_start","index":0,"content_block":{"type":"web_search_tool_result","tool_use_id":"srvtoolu_1","content":[{"type":"web_search_result",$PAGE,"encrypted_content":"enc-1","page_age":null}]}}""", STOP,
+            """{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"BTC is up today."}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"citations_delta","citation":{"type":"web_search_result_location",$PAGE,"encrypted_index":"ei-1","cited_text":"BTC up"}}}""", STOP,
+            stop = "end_turn")
+        /** A search and a function in one reply: the API waits with the search until the function's result is there. */
+        private val SEARCH_MIXED = claude(QUERY, QUERY_1, QUERY_2, STOP,
+            """{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"terminal","input":{}}}""",
+            """{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\": \"echo mixed-ran\"}"}}""", STOP,
+            stop = "tool_use")
+        /** The names inside toolCall and toolResponse are not in Google's pages; the app only passes them on. */
+        const val GEMINI_KEPT = """[{"toolCall":{"toolType":"GOOGLE_SEARCH_WEB","id":"t1","args":{"queries":["btc price"]}},"thoughtSignature":"sig-a"},""" +
+            """{"toolResponse":{"toolType":"GOOGLE_SEARCH_WEB","id":"t1","response":{"ok":true}},"thoughtSignature":"sig-b"},{"text":"BTC is up today."}]"""
+        private val SEARCH_GEMINI = listOf(
+            """{"candidates":[{"content":{"role":"model","parts":${GEMINI_KEPT}}}]}""",
+            """{"candidates":[{"content":{"role":"model","parts":[]},"finishReason":"STOP","groundingMetadata":{"webSearchQueries":["btc price"],"groundingChunks":[{"web":{"uri":"https://example.com/btc_(coin)","title":"BTC [today]"}}]}}],"usageMetadata":{"promptTokenCount":100,"totalTokenCount":120}}""",
         )
         private val GEMINI = listOf(
             """{"candidates":[{"content":{"role":"model","parts":[{"text":"Gemini stub answered."}]}}],"usageMetadata":{"promptTokenCount":100,"totalTokenCount":120}}""",

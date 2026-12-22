@@ -37,6 +37,8 @@ import io.github.king0james0.a0pocket.lite.ChatGpt
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.lite.LiteModel.Kind
+import io.github.king0james0.a0pocket.lite.PhoneModel
+import io.github.king0james0.a0pocket.ui.chats.Progress
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
 import io.github.king0james0.a0pocket.ui.components.PocketCard
@@ -48,6 +50,17 @@ import kotlinx.coroutines.withContext
 /** The words of the setup page that are not in the code's logic: where a key comes from, and the plan credits. */
 object LiteModelText {
     const val COST = "An API key spends real money at your provider. The app shows the tokens used. Your provider's bill is the truth."
+
+    /** T1: what a web search and a written-out voice note cost, from the providers' own pages on 2026-12-21. */
+    fun price(kind: Kind): String? = when (kind) {
+        Kind.OPENAI -> "A0 Lite can search the web at OpenAI: \$10 for 1,000 searches, plus tokens. OpenAI writes out your voice notes: \$0.0045 a minute."
+        Kind.CHATGPT -> "A0 Lite can search the web at OpenAI, if your plan allows it. Searches count against your plan's usage limits."
+        Kind.CLAUDE -> "A0 Lite can search the web at Anthropic: \$10 for 1,000 searches, plus tokens."
+        Kind.GEMINI -> "A0 Lite can search the web at Google: with Gemini 3 and newer, 5,000 searches a month are free, then \$14 for 1,000. " +
+            "A voice note or a video uses tokens."
+        Kind.GROK, Kind.OWN -> "This provider has no web search in A0 Lite."
+        Kind.PHONE -> null
+    }
 
     /** The plan-credit steps as the providers' own pages gave them on 2026-12-20 (PROGRESS, Stage 10 L3). */
     fun hint(kind: Kind): String = when (kind) {
@@ -63,7 +76,14 @@ object LiteModelText {
         Kind.GROK -> "Make a key at console.x.ai."
         Kind.OWN -> "A server that speaks OpenAI's chat-completions API (vLLM, llama.cpp, LM Studio, Ollama and others), " +
             "reached by an https:// address. A key is needed only if your server asks for one."
+        Kind.PHONE -> "A small model that runs on this phone. No key, no bill, and it works with no network. It is slower " +
+            "than an online model and makes more mistakes."
     }
+
+    fun entry(e: PhoneModel.Entry) = "${e.name}. Tested. Download: ${e.bytes / 1_000_000} MB. Needs ${(e.memory + 999_999_999) / 1_000_000_000} GB " +
+        "of memory. Licence: ${e.licence}."
+    fun size(e: PhoneModel.Entry) = "This downloads ${e.bytes / 1_000_000} MB. Use Wi-Fi if your mobile data is limited."
+    const val TOO_BIG = "This phone does not have enough memory for a phone model."
 }
 
 /**
@@ -75,6 +95,7 @@ object LiteModelText {
 @Composable
 fun LiteModelScreen(onBack: () -> Unit) {
     val saved by LiteModel.saved.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var kind by remember { mutableStateOf(saved?.kind ?: Kind.CLAUDE) }
     var address by remember { mutableStateOf(saved?.takeIf { it.kind == Kind.OWN }?.url.orEmpty()) }
@@ -85,6 +106,8 @@ fun LiteModelScreen(onBack: () -> Unit) {
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }     // PASS or not, and the sentence
     var passed by remember { mutableStateOf<Triple<Kind, String, String>?>(null) } // what the last PASS tested
     var testing by remember { mutableStateOf(false) }
+    var cert by remember { mutableStateOf(saved?.takeIf { it.kind == Kind.OWN }?.cert.orEmpty()) }   // X1: the trusted one
+    var offered by remember { mutableStateOf<String?>(null) }                                        // the one that waits for the user's word
 
     val keptKey = saved?.takeIf { it.kind == kind }?.key
     val keyboard = LocalSoftwareKeyboardController.current       // closed by Test and Save: it hid their result line
@@ -96,13 +119,14 @@ fun LiteModelScreen(onBack: () -> Unit) {
         val k = keyInUse()
         if (k.isEmpty() && kind != Kind.OWN && kind != Kind.CHATGPT) { result = false to "Paste the API key from ${kind.label}."; return }
         val k0 = kind
+        val pin = if (k0 == Kind.OWN) cert else ""
         testing = true
-        result = null
+        result = null; offered = null
         scope.launch {
             runCatching {
                 val token = if (k0 != Kind.CHATGPT) k else withContext(Dispatchers.IO) { ChatGpt.access() }
                     ?: throw ChatGpt.Refused("Continue with ChatGPT first.")
-                LiteModel.models(k0, url, token)
+                LiteModel.models(k0, url, token, pin)
             }.onSuccess { list ->
                 found = list
                 if (model.isBlank() && list.size == 1) model = list[0]
@@ -116,6 +140,7 @@ fun LiteModelScreen(onBack: () -> Unit) {
                 }
             }.onFailure {
                 passed = null
+                offered = LiteModel.untrusted(it)?.cert
                 result = false to if (it is ChatGpt.Refused) it.message.orEmpty() else LiteModel.problem(k0, url, it)
             }
             testing = false
@@ -130,7 +155,7 @@ fun LiteModelScreen(onBack: () -> Unit) {
             passed != Triple(kind, url, k) -> result = false to "Press Test first. Save keeps only what passed the test."
             model.isBlank() -> result = false to "Choose a model first."
             else -> {
-                LiteModel.save(LiteModel.Choice(kind, url, model.trim(), k))
+                LiteModel.save(LiteModel.Choice(kind, url, model.trim(), k, if (kind == Kind.OWN) cert else ""))
                 key = ""
                 result = true to "Saved. A0 Lite uses ${model.trim()} from ${kind.label}."
                 scope.launch { runCatching { LiteLink.restart() } }
@@ -149,20 +174,27 @@ fun LiteModelScreen(onBack: () -> Unit) {
                 Text("A0 Lite on this phone sends your chat to the model you choose here.",
                     color = A0PocketColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Kind.entries.forEach { k ->
+                    Kind.entries.filter { it != Kind.PHONE || PhoneModel.available(context) }.forEach { k ->
                         FilterChip(selected = kind == k, label = { Text(k.label, maxLines = 1, softWrap = false) },
-                            onClick = { if (k != kind) { kind = k; found = emptyList(); result = null; passed = null; model = saved?.takeIf { it.kind == k }?.model.orEmpty() } })
+                            onClick = { if (k != kind) { kind = k; found = emptyList(); result = null; offered = null; passed = null; model = saved?.takeIf { it.kind == k }?.model.orEmpty() } })
                     }
                 }
                 Text(LiteModelText.hint(kind), color = A0PocketColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
                 if (kind == Kind.OWN) {
-                    OutlinedTextField(value = address, onValueChange = { address = it; passed = null }, singleLine = true,
+                    OutlinedTextField(value = address, onValueChange = { address = it; passed = null; cert = ""; offered = null }, singleLine = true,
                         label = { Text("Address") }, placeholder = { Text("https://host/v1") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-                    if (address.trim().startsWith("http://", ignoreCase = true))
+                    if (LiteModel.isLocalHttp(address))
+                        Text(LiteModel.LOCAL_OPEN, color = A0PocketColors.Warning, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                    else if (address.trim().startsWith("http://", ignoreCase = true) && !address.trim().equals("http://127.0.0.1:", ignoreCase = true))
                         Text(LiteModel.HTTP_REFUSED, color = A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 }
-                if (kind == Kind.CHATGPT) ChatGptAccount(onResult = { result = it; passed = null })
+                if (kind == Kind.PHONE) PhoneModels(inUse = saved?.takeIf { it.kind == Kind.PHONE }?.model) { e ->
+                    if (e == null) LiteModel.clear() else LiteModel.save(LiteModel.Choice(Kind.PHONE, "", e.name, ""))
+                    result = true to if (e == null) "The model is deleted. A0 Lite has no model now." else "Saved. A0 Lite uses ${e.name} on this phone."
+                    scope.launch { runCatching { LiteLink.restart() } }
+                }
+                else if (kind == Kind.CHATGPT) ChatGptAccount(onResult = { result = it; passed = null })
                 else {
                     OutlinedTextField(value = key, onValueChange = { key = it; passed = null }, singleLine = true,
                         label = { Text(if (kind == Kind.OWN) "API key (if your server needs one)" else "API key") },
@@ -172,7 +204,7 @@ fun LiteModelScreen(onBack: () -> Unit) {
                     if (keptKey != null) Text("A key is kept for ${kind.label}. Leave this empty to use it.",
                         color = A0PocketColors.TextSecondary, fontSize = 12.sp)
                 }
-                OutlinedTextField(value = model, onValueChange = { model = it }, singleLine = true, label = { Text("Model") },
+                if (kind != Kind.PHONE) OutlinedTextField(value = model, onValueChange = { model = it }, singleLine = true, label = { Text("Model") },
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 if (found.isNotEmpty()) Box {
                     TextButton(onClick = { listOpen = true }) { Text("Choose from the list (${found.size})") }
@@ -180,30 +212,70 @@ fun LiteModelScreen(onBack: () -> Unit) {
                         found.forEach { m -> DropdownMenuItem(text = { Text(m) }, onClick = { model = m; listOpen = false }) }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (kind != Kind.PHONE) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PocketButton(text = if (testing) "Testing..." else "Test", onClick = { if (!testing) test() }, modifier = Modifier.weight(1f))
                     PocketButton(text = "Save", onClick = { if (!testing) save() }, modifier = Modifier.weight(1f))
                     PocketButton(text = "Reset", quiet = true, modifier = Modifier.weight(1f), onClick = {
-                        address = ""; key = ""; model = ""; found = emptyList(); result = null; passed = null
+                        address = ""; cert = ""; offered = null; key = ""; model = ""; found = emptyList(); result = null; passed = null
                     })
                 }
                 result?.let { (ok, text) ->
                     Text(text, color = if (ok) A0PocketColors.Success else A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
                 }
-                val plan = saved?.kind == Kind.CHATGPT                       // L6: a plan has no key; Sign out ends the sign-in
-                if (saved != null) PocketButton(text = if (plan) "Stop using the plan" else "Remove key", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+                offered?.let { c ->                                          // X1: on the page, no pop-up
+                    PocketButton(text = "Trust this certificate", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        onClick = { cert = c; test() })
+                }
+                val plan = saved?.kind == Kind.CHATGPT                      // L6: a plan has no key; Sign out ends the sign-in
+                if (saved != null && saved?.kind != Kind.PHONE) PocketButton(text = if (plan) "Stop using the plan" else "Remove key", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
                     LiteModel.clear()
                     key = ""; passed = null
                     result = true to if (plan) "A0 Lite no longer uses your ChatGPT plan. It has no model now." else "The key is removed. A0 Lite has no model now."
                     scope.launch { runCatching { LiteLink.restart() } }
                 })
             }
-            Text(LiteModelText.COST, color = A0PocketColors.TextPrimary, fontSize = 13.sp)
+            if (kind != Kind.PHONE) Text(LiteModelText.COST, color = A0PocketColors.TextPrimary, fontSize = 13.sp)
+            LiteModelText.price(kind)?.let { Text(it, color = A0PocketColors.TextPrimary, fontSize = 13.sp) }
         }
     }
 }
 
-/** L6: the ChatGPT account: "Continue with ChatGPT" (OpenAI's own button words), or who is signed in, Sign out and Manage usage. */
+/** X2: the models that fit this phone, each with its download; [onUse] gets the one to use, or null after the one in use was deleted. */
+@Composable
+internal fun PhoneModels(inUse: String?, list: List<PhoneModel.Entry> = PhoneModel.LIST, onUse: (PhoneModel.Entry?) -> Unit) {
+    val context = LocalContext.current
+    val download by PhoneModel.download.collectAsStateWithLifecycle()
+    val problem by PhoneModel.problem.collectAsStateWithLifecycle()
+    var deleted by remember { mutableStateOf(0) }                            // reads the folder again after a delete
+    val fitting = remember(list) { PhoneModel.fitting(context, list) }
+    Text("Download a phone model", color = A0PocketColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
+    if (fitting.isEmpty()) Text(LiteModelText.TOO_BIG, color = A0PocketColors.TextSecondary, fontSize = 13.sp)
+    fitting.forEach { e ->
+        val here = remember(download, deleted) { PhoneModel.file(context, e).isFile }
+        Text(LiteModelText.entry(e), color = A0PocketColors.TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        val now = download?.takeIf { it.file == e.file }
+        when {
+            now != null -> {
+                Progress(now.got, now.total, "Downloading", A0PocketColors.TextPrimary, Modifier.fillMaxWidth().padding(top = 8.dp))
+                PocketButton(text = "Cancel", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { PhoneModel.cancel() })
+            }
+            here -> Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PocketButton(text = if (inUse == e.name) "In use" else "Use this model", modifier = Modifier.weight(1f), onClick = { if (inUse != e.name) onUse(e) })
+                PocketButton(text = "Delete the model", quiet = true, modifier = Modifier.weight(1f), onClick = {
+                    PhoneModel.file(context, e).delete(); deleted++
+                    if (inUse == e.name) onUse(null)
+                })
+            }
+            else -> {
+                Text(LiteModelText.size(e), color = A0PocketColors.TextSecondary, fontSize = 12.sp)
+                PocketButton(text = "Download", modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { PhoneModel.download(context.applicationContext, e) })
+            }
+        }
+    }
+    problem?.let { Text(it, color = A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
+}
+
+/** L6: the ChatGPT account:"Continue with ChatGPT" (OpenAI's own button words), or who is signed in, Sign out and Manage usage. */
 @Composable
 private fun ChatGptAccount(onResult: (Pair<Boolean, String>) -> Unit) {
     val account by ChatGpt.account.collectAsStateWithLifecycle()

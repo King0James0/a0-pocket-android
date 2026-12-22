@@ -147,8 +147,8 @@ object LiteLink {
         }
     }
 
-    /** M2: [pictures] go to the model with the text: each picture's file, and the file to read it from (LiteFiles.forModel). */
-    fun send(text: String, pictures: List<Pair<File, File>> = emptyList(), now: Boolean = false) = write(line(if (now) "now" else "send", text, pictures))
+    /** M2: [parts] go to the model with the text (LiteMedia). */
+    fun send(text: String, parts: List<LiteMedia.Part> = emptyList(), now: Boolean = false) = write(line(if (now) "now" else "send", text, parts))
 
     fun stop() = write(line("stop"))
 
@@ -261,12 +261,13 @@ object LiteLink {
     }
 
     /** Each message carries the command mode, so a new `:a0lite` process starts with the user's mode (L8). */
-    private fun line(action: String, text: String? = null, pictures: List<Pair<File, File>> = emptyList()) = (buildJsonObject {
+    private fun line(action: String, text: String? = null, parts: List<LiteMedia.Part> = emptyList()) = (buildJsonObject {
         put("type", "pocket"); put("action", action); text?.let { put("text", it) }; put("mode", ConfigManager.commandMode.wire)
-        if (pictures.isNotEmpty()) putJsonArray("pictures") { pictures.forEach { (file, data) -> addJsonObject { put("path", file.path); put("data", data.path) } } }
+        if (parts.isNotEmpty()) putJsonArray("parts") { parts.forEach { addJsonObject { put("path", it.file.path); put("data", it.data.path); put("type", it.type) } } }
     }.toString() + "\n").toByteArray()
 
-    private fun notStarted() = PocketApiException(0, "a0lite_start", "A0 Lite did not start. The app's log has the reason.")
+    private fun notStarted() = PocketApiException(0, "a0lite_start",
+        if (LiteModel.saved.value?.kind == LiteModel.Kind.PHONE) PhoneModel.STOPPED else "A0 Lite did not start. The app's log has the reason.")
         .also { LogCollector.w("A0Lite", it.message) }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
@@ -301,7 +302,10 @@ object LiteLink {
                 }
                 "busy" -> event("state", "running" to starts)
                 "error" -> note(text)
-                "waiting" -> note("A0 Lite cannot reach the model ($text). $WAITS")
+                "waiting" -> if (LiteModel.saved.value?.kind != LiteModel.Kind.PHONE) note("A0 Lite cannot reach the model ($text). $WAITS")
+                else {                                     // X2: the engine is gone; the next message starts a new one
+                    scope.launch { restart(); event("state", "running" to false); note(PhoneModel.STOPPED) }
+                }
                 "blind" -> note(BLIND)
                 "gone" -> { event("state", "running" to false); note("A0 Lite stopped. Send a message to start it again.") }
             }
@@ -336,9 +340,10 @@ object LiteBackend : ChatBackend {
     override suspend fun intervene(contextId: String, text: String, attachments: List<String>): PocketSent = say(contextId, text, attachments, now = true)
 
     private suspend fun say(contextId: String?, text: String, attachments: List<String>, now: Boolean) = withContext(Dispatchers.IO) {
-        val pictures = attachments.map { File(A0Lite.work(app), it) }.mapNotNull { f -> LiteFiles.forModel(app, f)?.let { f to it } }
+        val given = attachments.map { LiteMedia.given(app, File(A0Lite.work(app), it)) }
+        val words = (listOf(text) + given.mapNotNull { it.words }).filter { it.isNotEmpty() }.joinToString("\n\n")
         val id = LiteLink.open(contextId)
-        LiteLink.send(LiteFiles.message(text, attachments), pictures, now)
+        LiteLink.send(LiteFiles.message(words, attachments), given.flatMap { it.parts }, now)
         PocketSent(true, id, "", created = contextId == null)
     }
 

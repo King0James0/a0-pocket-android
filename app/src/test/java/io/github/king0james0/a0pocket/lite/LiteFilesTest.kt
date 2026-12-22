@@ -40,6 +40,16 @@ class LiteFilesTest {
         assertEquals("a long name keeps its ending", true, place("x".repeat(300) + ".jpg").let { it.length == 100 && it.endsWith(".jpg") })
     }
 
+    /** M4: a picture every 2 s of a video, at most 10, and never one behind its end. */
+    @Test fun aVideoGivesAtMostTenPicturesSpreadOverIt() {
+        assertEquals(listOf(0L), LiteMedia.times(0))
+        assertEquals(listOf(0L, 2000L), LiteMedia.times(3_000))
+        assertEquals(listOf(0L, 2000L, 4000L, 6000L, 8000L), LiteMedia.times(10_000))
+        assertEquals("a few ms more are no picture more", 5, LiteMedia.times(10_020).size)
+        assertEquals(List(10) { it * 6000L }, LiteMedia.times(60_000))
+        for (ms in 1L..70_000L step 37) assertEquals("$ms", true, LiteMedia.times(ms).let { it.size <= 10 && it.last() < ms })
+    }
+
     @Test fun aFileAnywhereElseIsRefused() {
         val outside = "This file is outside A0 Lite's work folder."
         File(data, "files/a0lite/chats/other").mkdirs()

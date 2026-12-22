@@ -10,9 +10,15 @@ address that is not https.
 """
 
 import asyncio
+import base64
+import http.client
 import importlib
 import itertools
 import os
+import re
+import ssl
+import urllib.parse
+import urllib.request
 from pathlib import Path
 
 from core import kernel, paths, ui
@@ -28,8 +34,10 @@ PLANNED = "Plan only is on: this command did not run, and no command will. Say w
 HTTP = ("This address starts with http://. A0 Pocket needs https://. "  # the app's LiteModel.HTTP_REFUSED, word for word
         "Put your model server behind HTTPS: Tailscale's HTTPS, or a reverse proxy that has a certificate.")
 REFUSED = "The model refused the images of this conversation"  # A0 Lite's plugins/a0lite/image/extensions/refused.py
-PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
-UNSET_MODEL ="No model is set. Open Settings, then \"Model for A0 Lite\", and choose one."
+LOCAL = re.compile(r"http://127\.0\.0\.1(:\d+)?(/|$)")  # X1: the one http address, as the app's LiteModel.LOCAL_HTTP
+CERT = base64.b64decode(os.environ.get("A0POCKET_CERT", ""))  # the one certificate the user trusts at 127.0.0.1
+CHANGED = "The certificate changed since you trusted it. Trust the new one only if you changed your model app."
+UNSET_MODEL = "No model is set. Open Settings, then \"Model for A0 Lite\", and choose one."
 
 HOOKS: list[str] = []  # every A0 Lite function this file hooks; `missing()` checks each against the pinned release
 listener = None  # how to answer the app's open connection
@@ -124,12 +132,13 @@ async def receive(call: Call) -> None:
 
 
 def show(message: dict) -> None:
-    """M2: the user's pictures go to the model as A0 Lite's own `image` command sends one. `data` is the file to read:
-    the picture itself, or the app's smaller copy, which is then no longer needed (LiteFiles.forModel)."""
-    for picture in message.get("pictures", []):
-        path, data = Path(picture["path"]), Path(picture["data"])
+    """M2, M4, M5: the user's pictures go to the model as A0 Lite's own `image` command sends one, and so do a video and
+    a recording for Gemini, whose plugin passes each part's type on. `data` is the file to read: the user's own, or the
+    app's copy, which is then no longer needed (LiteMedia)."""
+    for part in message.get("parts", []):
+        path, data = Path(part["path"]), Path(part["data"])
         agent.attach({"type": "text", "text": f"Image {path}:"})
-        agent.attach(paste.picture(PICTURES[data.suffix.lower()], data.read_bytes()))
+        agent.attach(paste.picture(part["type"], data.read_bytes()))
         if data != path:
             data.unlink()
 
@@ -236,9 +245,32 @@ def failed(call: Call) -> None:
 
 @on(before, "extensions.llm.fetch")
 def https_only(call: Call) -> None:
-    """A model address is https or nothing goes out (house rule 28), whatever the config file says."""
-    if not call.args[0].url.lower().startswith("https://"):
+    """A model address is https, or this phone itself, or nothing goes out (house rule 28), whatever the config file says."""
+    url = call.args[0].url.lower()
+    if not url.startswith("https://") and not LOCAL.match(url):
         call.exception = RuntimeError(HTTP)
+
+
+class Pinned(http.client.HTTPSConnection):
+    """X1: a model server on this phone with a certificate of its own: that one certificate, byte for byte, or nothing."""
+
+    def connect(self):
+        super().connect()
+        if self.sock.getpeercert(True) != CERT:  # before the request, so before any key goes out
+            self.close()
+            raise ssl.SSLCertVerificationError(CHANGED)
+
+
+class Https(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        if not CERT or urllib.parse.urlsplit(req.full_url).hostname != "127.0.0.1":
+            return super().https_open(req)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname, context.verify_mode = False, ssl.CERT_NONE  # Pinned.connect compares instead
+        return self.do_open(Pinned, req, context=context)
+
+
+urllib.request.install_opener(urllib.request.build_opener(Https()))
 
 
 PHONE = (
@@ -248,10 +280,19 @@ PHONE = (
 )
 
 
+# X2: only for the small model that runs on the phone, which else answers without a look (measured, 2026-12-21)
+LOOK = (
+    "You cannot see files, the system or the date without the terminal tool. For any question about this machine or its "
+    "files, call the terminal tool first; never guess."
+)
+
+
 @on(after, "extensions.agent.sections")
 def phone(call: Call) -> None:
     """R5: the model knows the phone's tools before its first command (on a phone it found none and gave up)."""
     call.result["phone"] = PHONE
+    if "A0POCKET_PHONE_MODEL" in os.environ:
+        call.result["phone_model"] = LOOK
 
 
 @on(after, "extensions.terminal.spawn")
