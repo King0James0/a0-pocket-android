@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -67,10 +66,11 @@ typealias SendAction = suspend (text: String, files: List<Picked>, context: Cont
  * "Send next" (the next turn, the app's queue) or "Send now" (joins the running turn: chat_intervene). The
  * labels were "Queue" and "Steer" until James said "steer" did not make sense (2026-12-04, his pick A).
  * The screen around it applies the keyboard inset ONCE (B6: MainScaffold's imePadding).
+ * [middle] sits between the microphone and Send; its argument is true while two send buttons leave it little room.
  */
 @Composable
 fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: SendAction, onSteer: SendAction?,
-             uploading: ChatsHub.Upload? = null) {
+             uploading: ChatsHub.Upload? = null, middle: @Composable (small: Boolean) -> Unit = {}) {
     val c = LocalPocket.current
     val context = LocalContext.current
     val key = contextId.orEmpty()
@@ -164,10 +164,11 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
                     contentDescription = if (recording) "Stop recording" else "Record a voice note",
                     tint = if (recording) c.danger else c.accent)
             }
-            Spacer(Modifier.weight(1f))
+            val two = (running || paused) && onSteer != null
+            Box(Modifier.weight(1f)) { middle(two) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if ((running || paused) && onSteer != null) {
-                    PocketButton("Send now", { take(onSteer) }, quiet = true)
+                if (two) {
+                    PocketButton("Send now", { take(onSteer!!) }, quiet = true)
                     PocketButton("Send next", { take(onSend) })
                 } else {
                     PocketButton("Send", { take(onSend) })

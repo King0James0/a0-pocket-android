@@ -48,6 +48,7 @@ import io.github.king0james0.a0pocket.ui.notifications.WhatsNewDialog
 import io.github.king0james0.a0pocket.ui.settings.LiteModelScreen
 import io.github.king0james0.a0pocket.ui.settings.SettingsScreen
 import io.github.king0james0.a0pocket.ui.about.AboutScreen
+import io.github.king0james0.a0pocket.ui.chats.DeleteChatDialog
 import io.github.king0james0.a0pocket.ui.tasks.TaskComposerScreen
 import io.github.king0james0.a0pocket.ui.tasks.TasksScreen
 import io.github.king0james0.a0pocket.ui.terminal.TerminalScreen
@@ -145,12 +146,18 @@ fun MainScaffold(onForgotten: () -> Unit = {}, onSetup: (lite: Boolean) -> Unit 
         ConfigManager.composingNewChat = true
         navigate(ROUTE_CHAT)
     }
-    val deleteChat: (String) -> Unit = { id ->
-        scope.launch {
-            val wasActive = id == activeContextId
-            if (ChatsHub.delete(id) && wasActive) {
-                // Fall back to whichever chat is now first in the list, or to a New chat when none is left.
-                ConfigManager.activeChatContext = ChatsHub.chats.value.firstOrNull()?.id ?: ""
+    // D1 (James, 2026-12-22: a swipe lost him a chat): the drawer, the Chats list and Archived ask first
+    var deleting by remember { mutableStateOf<String?>(null) }
+    val deleteChat: (String) -> Unit = { deleting = it }
+    deleting?.let { id ->
+        DeleteChatDialog(onDismiss = { deleting = null }) {
+            deleting = null
+            scope.launch {
+                val wasActive = id == activeContextId
+                if (ChatsHub.delete(id) && wasActive) {
+                    // Fall back to whichever chat is now first in the list, or to a New chat when none is left.
+                    ConfigManager.activeChatContext = ChatsHub.chats.value.firstOrNull()?.id ?: ""
+                }
             }
         }
     }

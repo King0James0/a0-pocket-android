@@ -108,16 +108,20 @@ fun MessageBubble(contextId: String, m: Bubble) {
                 }
                 if (m.final) body() else DisableSelection { body() }      // B13: a growing reply is not selectable
             }
-            if (m.final && links != null) DisableSelection {               // B4: only a finished reply asks the server
-                links.pictures.forEach { ServerPicture(it) }
-                links.files.forEach { ServerFileRow(it) }
-            }
-            if (m.final && m.text.isNotEmpty()) DisableSelection {
+            val copy = @Composable {
                 // B12: long-press selects words; this button copies the whole message
                 IconButton(onClick = { clipboard.setText(AnnotatedString(m.text)) }, modifier = Modifier.size(PocketSize.touch)) {
                     Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", tint = if (user) c.onAccent else c.textSecondary)
                 }
             }
+            val copies = m.final && m.text.isNotEmpty()
+            // U2 (James, 2026-12-22): under a reply that ends with a picture of A0 Lite, Copy sits beside its Save
+            val beside = copies && lite && links != null && links.pictures.isNotEmpty() && links.files.isEmpty()
+            if (m.final && links != null) DisableSelection {               // B4: only a finished reply asks the server
+                links.pictures.forEach { ServerPicture(it, beside = if (beside && it == links.pictures.last()) copy else null) }
+                links.files.forEach { ServerFileRow(it) }
+            }
+            if (copies && !beside) DisableSelection { copy() }
         }
     }
 }
@@ -271,7 +275,7 @@ private fun shownName(name: String) = if (ConfigManager.liteMode) ServerLinks.na
  * picture of an A0 Lite chat, from the phone's own file ([onAccent]: the user's own, in the user's bubble).
  */
 @Composable
-private fun ServerPicture(path: String, onAccent: Boolean = false) {
+private fun ServerPicture(path: String, onAccent: Boolean = false, beside: (@Composable () -> Unit)? = null) {
     val c = LocalPocket.current
     val context = LocalContext.current
     var bitmap by remember(path) { mutableStateOf<android.graphics.Bitmap?>(null) }
@@ -287,12 +291,16 @@ private fun ServerPicture(path: String, onAccent: Boolean = false) {
             Image(b.asImageBitmap(), contentDescription = "Picture ${ServerLinks.name(path)}. Tap to open it full screen",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(PocketSize.control)).clickable { open = true })
-            if (ConfigManager.liteMode && !onAccent) SaveButton(path)
             if (open) PictureViewer(b) { open = false }
         }
         failed != null -> Text("${ServerLinks.name(path)}: $failed", style = MaterialTheme.typography.labelMedium, color = if (onAccent) c.onAccent else c.textSecondary)
         // as big as the picture can get: one that grew after the list had scrolled hid the reply under it
         else -> Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(PocketSize.control)).background(c.fill))
+    }
+    val save = b != null && ConfigManager.liteMode && !onAccent
+    if (save || beside != null) Row(verticalAlignment = Alignment.CenterVertically) {
+        if (save) SaveButton(path)
+        beside?.invoke()
     }
 }
 

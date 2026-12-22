@@ -197,7 +197,7 @@ class A0LiteFilesTest {
         LiteModel.save(LiteModel.Choice(LiteModel.Kind.OPENAI, stub.url, "stub-1", StubModel.PLANTED))
         try {
             say("what is the btc price?")
-            waitFor("the reply") { count("BTC is up today.") > 0 && count("Tokens: last reply") > 0 }
+            waitFor("the reply") { count("BTC is up today.") > 0 && LiteLink.usage.value?.last != null }
             waitFor("its source") { count("Sources:") > 0 && count("BTC today") > 0 }
             shot("7-sources")
             assertEquals("a link, not its address", 0, count("example.com"))

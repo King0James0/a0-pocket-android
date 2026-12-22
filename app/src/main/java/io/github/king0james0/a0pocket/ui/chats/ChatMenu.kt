@@ -45,6 +45,7 @@ import io.github.king0james0.a0pocket.api.models.PocketCompactStats
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.chats.MenuText
 import io.github.king0james0.a0pocket.chats.MenuText.Item
+import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonNull
@@ -183,15 +184,21 @@ fun ChatMenuButton(contextId: String, info: PocketChatInfo?, infoError: String?,
                 open = null; change("model_preset", if (it.isEmpty()) JsonNull else JsonPrimitive(it))
             }
         }
-        Open.Delete -> AlertDialog(onDismissRequest = { open = null }, title = { Text("Delete this chat?") },
-            text = { Text("The chat is deleted in Agent Zero too. This cannot be undone.") },
-            confirmButton = { TextButton(onClick = {
-                open = null
-                scope.launch { if (ChatsHub.delete(contextId)) onDeleted() }
-            }) { Text("Delete", color = c.danger) } },
-            dismissButton = { TextButton(onClick = { open = null }) { Text("Cancel") } })
+        Open.Delete -> DeleteChatDialog(onDismiss = { open = null }) {
+            open = null
+            scope.launch { if (ChatsHub.delete(contextId)) onDeleted() }
+        }
     }
 }
+
+/** The one question before a chat is deleted, from its menu or by a swipe in a list. */
+@Composable
+fun DeleteChatDialog(onDismiss: () -> Unit, onDelete: () -> Unit) =
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Delete this chat?") },
+        text = { Text((if (ConfigManager.liteMode) "The chat is deleted from this phone." else "The chat is deleted in Agent Zero too.") +
+            " This cannot be undone.") },
+        confirmButton = { TextButton(onClick = onDelete) { Text("Delete", color = LocalPocket.current.danger) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
 
 /** A short list to pick one from; the chosen one has a check mark. */
 @Composable

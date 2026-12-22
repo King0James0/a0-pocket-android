@@ -2,6 +2,7 @@ package io.github.king0james0.a0pocket
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -13,6 +14,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -54,6 +57,7 @@ class A0LiteChatTest {
     private fun tap(text: String) { see(text); settle(); ui.onNodeWithText(text, substring = true).performClick() }
     // a tap right after a screen or the keyboard moved was lost twice in Stage 9 (the Send button, the Unrestricted chip)
     private fun settle() { ui.waitForIdle(); Thread.sleep(500) }
+    private fun back() = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
     private fun say(text: String) { see("Message"); ui.onNodeWithText("Message").performTextInput(text); tap("Send") }
 
     private fun shot(name: String) {
@@ -81,7 +85,10 @@ class A0LiteChatTest {
             tap("Allow")
             see("Thinking"); shot("s8-1-thinking")                       // the working row, while the model reads the output
             see("The tool said")                                          // the reply, streamed into a bubble
-            see("Tokens: last reply 266 · this chat 266"); shot("s8-2-reply")   // L9
+            if (shown("Tokens: last reply")) throw AssertionError("the tokens take chat space")   // U1: only behind the small button
+            tap("No model"); see(                                         // setUpLite writes A0 Lite's own config, not the app's setting
+"Tokens: last reply 266 · this chat 266"); shot("s8-2-reply")   // L9
+            back(); waitFor("the panel closed", 5_000) { !shown("Tokens: last reply") }
             // R8 (James: "user should only see results"): no command row (the stub's reply quotes the output itself)
             for (hidden in listOf("ls; echo key-lines", "Show all"))
                 if (shown(hidden)) throw AssertionError("the chat shows \"$hidden\"")
@@ -101,6 +108,19 @@ class A0LiteChatTest {
             ui.onNodeWithContentDescription("Open chats").performClick()   // the Chats list shows the saved chat
             see("list the files here")
             shot("s8-6-chats")
+            // D1: the swipe asks first; Cancel keeps the chat, Delete removes it
+            val saved = { A0Lite.chats(app).listFiles().orEmpty().count { File(it, "meta.json").isFile } }
+            val row = hasText("list the files here", substring = true) and hasClickAction()
+            fun swipeAway() {
+                settle(); ui.onNode(row).performTouchInput { swipeLeft() }; settle()
+                ui.onNodeWithContentDescription("Delete chat").performClick()
+                see("Delete this chat?"); see("The chat is deleted from this phone."); shot("d1-question")
+            }
+            val before = saved()
+            swipeAway(); tap("Cancel"); Thread.sleep(1_000)
+            if (saved() != before) throw AssertionError("Cancel deleted the chat")
+            swipeAway(); ui.onNode(hasText("Delete") and hasAnyAncestor(isDialog())).performClick()
+            waitFor("the chat deleted", 10_000) { saved() == before - 1 }
 
             tap("Settings")                                               // L8: Unrestricted only through a warning box
             val chip = hasText("Unrestricted") and !hasAnyAncestor(isDialog())
@@ -208,6 +228,8 @@ class A0LiteChatTest {
                 repeat(2) { scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }; settle() }
                 see("Message"); see("Using ChatGPT plan")                 // OpenAI's UI guidelines: near the composer, with Manage usage
                 shot("s10-8-chatgpt-composer")
+                opened.clear(); tap("Using ChatGPT plan"); tap("Manage usage")
+                waitFor("Manage usage opened from the chat", 5_000) { ChatGpt.USAGE in opened }
                 ui.onNodeWithContentDescription("Open chats").performClick()
                 tap("Settings"); tap("Set up the model")
                 press("Sign out"); see("Signed out of ChatGPT."); see("Continue with ChatGPT")

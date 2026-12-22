@@ -5,25 +5,40 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Warning
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.king0james0.a0pocket.chats.ChatsHub
@@ -42,42 +57,61 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * What only an A0 Lite chat shows above the composer: "Unrestricted" in amber while it is on (L8), each command that
- * waits for Allow or Deny (L8), and the tokens (L9). While a turn runs it asks once for the notification permission,
- * so the long-task notification (L10, A0LiteService) can show.
+ * What only an A0 Lite chat shows above the composer: each command that waits for Allow or Deny (L8). While a turn runs
+ * it asks once for the notification permission, so the long-task notification (L10, A0LiteService) can show.
  */
 @Composable
 fun LitePanel(contextId: String, running: Boolean) {
-    val c = LocalPocket.current
     val context = LocalContext.current
-    val mode by ConfigManager.commandModeFlow.collectAsStateWithLifecycle()
     val asks by LiteLink.asks.collectAsStateWithLifecycle()
-    val usage by LiteLink.usage.collectAsStateWithLifecycle()
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     LaunchedEffect(running) {
         if (running && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             notify.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    val open = LiteLink.chat == contextId
-    Column(Modifier.fillMaxWidth().padding(horizontal = PocketSize.gutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (mode == ConfigManager.CommandMode.FREE) Text("Unrestricted is on: commands run without asking.",
-            color = c.warning, style = MaterialTheme.typography.bodyMedium)
-        if (open) asks.forEach { AskCard(contextId, it) }
-        usage?.takeIf { it.chat == contextId }?.line()?.let {
-            Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall)
-        }
-        PlanLine()
+    if (LiteLink.chat == contextId) Column(Modifier.fillMaxWidth().padding(horizontal = PocketSize.gutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        asks.forEach { AskCard(contextId, it) }
     }
 }
 
-/** L6, OpenAI's UI guidelines: near the composer, the plan in use and a way to its usage limits. */
+/**
+ * U1 (James, 2026-12-22: three lines above the message box "consume too much chat space"): one button between the
+ * microphone and Send with the model in use, and a warning sign while Unrestricted is on (L8). A tap opens the rest: that
+ * mode in words, the tokens (L9) and, for a ChatGPT plan, "Manage usage" (L6, OpenAI's UI guidelines: "Using ChatGPT
+ * plan" near the composer, with that link). [small]: only the signs, beside "Send now" and "Send next".
+ */
 @Composable
-fun PlanLine(modifier: Modifier = Modifier) {
-    val model by LiteModel.saved.collectAsStateWithLifecycle()
+fun LiteButton(contextId: String?, small: Boolean) {
+    val c = LocalPocket.current
     val context = LocalContext.current
-    if (model?.kind == LiteModel.Kind.CHATGPT) Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        Text("Using ChatGPT plan", color = LocalPocket.current.textSecondary, style = MaterialTheme.typography.bodySmall)
-        TextButton(onClick = { ChatGpt.open(context, ChatGpt.USAGE) }) { Text("Manage usage", style = MaterialTheme.typography.bodySmall) }
+    val mode by ConfigManager.commandModeFlow.collectAsStateWithLifecycle()
+    val usage by LiteLink.usage.collectAsStateWithLifecycle()
+    val model by LiteModel.saved.collectAsStateWithLifecycle()
+    var open by remember { mutableStateOf(false) }
+    val free = mode == ConfigManager.CommandMode.FREE
+    val plan = model?.kind == LiteModel.Kind.CHATGPT
+    val name = if (plan) "Using ChatGPT plan" else model?.kind?.label ?: "No model"
+    Box {
+        Box(Modifier.heightIn(min = PocketSize.touch).clip(CircleShape).clickable(onClickLabel = "Show the details") { open = true }
+            .semantics { if (small) contentDescription = name }, contentAlignment = Alignment.Center) {
+            Row(Modifier.clip(CircleShape).background(c.fill).padding(horizontal = if (small) 6.dp else 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (free) Icon(Icons.Outlined.Warning, contentDescription = "Unrestricted is on", tint = c.warning, modifier = Modifier.size(18.dp))
+                if (!small) Text(name, color = c.text, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (!small || !free) Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (free) Text("Unrestricted is on: commands run without asking.", color = c.warning, style = MaterialTheme.typography.bodyMedium)
+                usage?.takeIf { it.chat == contextId }?.line()?.let { Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, color = c.text, style = MaterialTheme.typography.bodyMedium)
+                    if (plan) TextButton(onClick = { open = false; ChatGpt.open(context, ChatGpt.USAGE) }) { Text("Manage usage") }
+                }
+            }
+        }
     }
 }
 
