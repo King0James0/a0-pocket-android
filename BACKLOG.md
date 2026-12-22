@@ -16,7 +16,7 @@ Known gaps, each with the bar that closes it. Newest first.
   `sandbox:` or plain path link into the work folder opens that file; a path outside the work folder is
   refused with a sentence. Checked on the rig emulator with a stub model that makes and links a PNG and a
   text file, and once by James on his phone.
-- **OPEN (0.3.1, James 2026-12-21)** **An A0 Lite chat cannot take a photo, a video, a voice note, a
+- **BUILT 2026-12-21 in a0-pocket 0.3.1 Stages 2 and 3, commits f6e62fe and e68a7b3 (checked on the rig emulator; the phone check is still to do)** **An A0 Lite chat cannot take a photo, a video, a voice note, a
   picture or a file from the user.** 0.3.0 hides these buttons in A0 Lite chats (R3, 5bbf4cd): they led to
   "A0 Lite on the phone cannot take files yet". James: "agent zero can add photos and files. take a photo,
   record a video and record audio." Bar: the A0 Lite chat has the server chat's "+" menu (Take a photo,
@@ -26,7 +26,7 @@ Known gaps, each with the bar that closes it. Newest first.
   providers the app sends still frames plus the sound as text (the plan picks how). A voice note: speech
   to text on the phone or at the provider (the plan picks; any cost is named before use). Checked on the
   rig emulator for each kind, and by James on his phone.
-- **OPEN (0.3.1, James 2026-12-21)** **The A0 Lite model cannot search the web.** A0 Lite 0.13.1 has one
+- **BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 4, commit e68a7b3 (checked against stand-in providers; a real search is still to do)** **The A0 Lite model cannot search the web.** A0 Lite 0.13.1 has one
   tool (the terminal); on the phone the model reaches the web only through Python's standard library.
   OpenAI's Responses API can search the web on the server side when the request turns it on, and nothing
   opens on the phone (James: "I want everything done on the a0-pocket app, no pop-ups"). Bar: with OpenAI
