@@ -1,8 +1,10 @@
 package io.github.king0james0.a0pocket.ui.chats
 
-import android.graphics.ImageDecoder
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,9 +50,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import io.github.king0james0.a0pocket.api.PocketApiException
 import io.github.king0james0.a0pocket.chats.Bubble
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.chats.Queued
@@ -57,12 +63,13 @@ import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.ui.components.PocketCard
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 private val USER_MAX = 280.dp                     // B5: a user bubble is capped; an A0 reply is full width
-private val PICTURE = setOf("jpg", "jpeg", "png", "webp", "gif", "heic")
 private val SOUND = setOf("m4a", "mp3", "ogg", "wav", "aac", "opus")
 private val VIDEO = setOf("mp4", "webm", "mkv", "mov", "3gp", "m4v")
 
@@ -79,9 +86,22 @@ fun MessageBubble(contextId: String, m: Bubble) {
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            m.attachments.forEach { Attachment(contextId, it, onAccent = user) }
-            // B4; A0 Lite's files are on the phone, not on a server
-            val links = remember(m.text, user) { if (user || ConfigManager.liteMode) null else ServerLinks.find(m.text) }
+            val context = LocalContext.current
+            val lite = ConfigManager.liteMode
+            val under = lite && !user                                    // P2: what A0 Lite showed goes under its words
+            if (!under) m.attachments.forEach { Attachment(contextId, it, onAccent = user) }
+            // B4: Agent Zero's files are on its server; P2, P3: A0 Lite's are on this phone
+            val links = remember(m.text, m.final, user) {
+                val here = { path: String -> runCatching { ChatsHub.liteFile(context, path) }.getOrNull() }
+                when {
+                    user -> null
+                    !lite -> ServerLinks.find(m.text)
+                    else -> ServerLinks.findLocal(m.text, here).let { f ->
+                        val shown = m.attachments.map { here(it)?.path ?: it }                // shown and linked: one picture
+                        f.copy(pictures = (shown + f.pictures).distinct())
+                    }
+                }
+            }
             if (m.text.isNotEmpty()) {
                 val body = @Composable {
                     if (user) Text(m.text, style = MaterialTheme.typography.bodyLarge, color = c.onAccent) else ReplyText(links?.text ?: m.text)
@@ -105,10 +125,10 @@ fun MessageBubble(contextId: String, m: Bubble) {
 @Composable
 private fun Attachment(contextId: String, name: String, onAccent: Boolean) {
     val ext = name.substringAfterLast('.', "").lowercase()
-    when (ext) {
-        in PICTURE -> Picture(contextId, name)
-        in SOUND -> Sound(contextId, name, onAccent)
-        in VIDEO -> Video(contextId, name)
+    when {
+        ServerLinks.isPicture(name) -> if (ConfigManager.liteMode) ServerPicture(name, onAccent) else Picture(contextId, name)
+        ext in SOUND -> Sound(contextId, name, onAccent)
+        ext in VIDEO -> Video(contextId, name)
         else -> FileChip(contextId, name, onAccent)
     }
 }
@@ -117,12 +137,7 @@ private fun Attachment(contextId: String, name: String, onAccent: Boolean) {
 private fun Picture(contextId: String, name: String) {
     val context = LocalContext.current
     var bitmap by remember(name) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(name) {
-        bitmap = runCatching { ChatsHub.fetch(context, contextId, name) }.getOrNull()
-            ?.let { f ->                // ImageDecoder turns a photo by its EXIF orientation; BitmapFactory showed it sideways
-                ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
-            }
-    }
+    LaunchedEffect(name) { bitmap = runCatching { decodePicture(ChatsHub.fetch(context, contextId, name)) }.getOrNull() }
     var open by remember { mutableStateOf(false) }
     val b = bitmap
     if (b == null) {
@@ -248,16 +263,18 @@ private fun FileChip(contextId: String, name: String, onAccent: Boolean) {
     }
 }
 
-/** B4: an `img://` picture Agent Zero names in a reply, through `files_get`; a refusal shows the route's sentence. */
+/**
+ * B4: an `img://` picture Agent Zero names in a reply, through `files_get`; a refusal shows the route's sentence. P2: a
+ * picture of an A0 Lite chat, from the phone's own file ([onAccent]: the user's own, in the user's bubble).
+ */
 @Composable
-private fun ServerPicture(path: String) {
+private fun ServerPicture(path: String, onAccent: Boolean = false) {
     val c = LocalPocket.current
     val context = LocalContext.current
     var bitmap by remember(path) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(path) { mutableStateOf<String?>(null) }
     LaunchedEffect(path) {
-        runCatching { ChatsHub.fetchServerFile(context, path) }
-            .mapCatching { f -> ImageDecoder.decodeBitmap(ImageDecoder.createSource(f)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE } }
+        runCatching { decodePicture(ChatsHub.fetchServerFile(context, path)) }
             .onSuccess { bitmap = it }.onFailure { failed = it.message ?: "This picture cannot be shown." }
     }
     var open by remember { mutableStateOf(false) }
@@ -267,9 +284,10 @@ private fun ServerPicture(path: String) {
             Image(b.asImageBitmap(), contentDescription = "Picture ${ServerLinks.name(path)}. Tap to open it full screen",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(RoundedCornerShape(PocketSize.control)).clickable { open = true })
+            if (ConfigManager.liteMode && !onAccent) SaveButton(path)
             if (open) PictureViewer(b) { open = false }
         }
-        failed != null -> Text("${ServerLinks.name(path)}: $failed", style = MaterialTheme.typography.labelMedium, color = c.textSecondary)
+        failed != null -> Text("${ServerLinks.name(path)}: $failed", style = MaterialTheme.typography.labelMedium, color = if (onAccent) c.onAccent else c.textSecondary)
         else -> Box(Modifier.size(160.dp).clip(RoundedCornerShape(PocketSize.control)).background(c.fill))
     }
 }
@@ -292,7 +310,7 @@ private fun ServerFileRow(path: String) {
     val mb = { b: Long -> if (b < 1024 * 1024) "${(b + 1023) / 1024} KB" else "%.1f MB".format(b / 1048576.0) }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(PocketSize.control)).background(c.fill)
-            .clickable(onClickLabel = "Download and open") {
+            .clickable(onClickLabel = if (ConfigManager.liteMode) "Open" else "Download and open") {
                 if (loading == null) scope.launch {
                     loading = Loading(0, size ?: -1)
                     runCatching { ChatsHub.fetchServerFile(context, path) { got, total -> loading = Loading(got, total) } }
@@ -308,9 +326,32 @@ private fun ServerFileRow(path: String) {
             Icon(Icons.Outlined.Description, contentDescription = null, tint = c.accent)
             Text(ServerLinks.name(path), style = MaterialTheme.typography.labelMedium, color = c.text, modifier = Modifier.weight(1f))
             size?.takeIf { it >= 0 }?.let { Text(mb(it), style = MaterialTheme.typography.labelSmall, color = c.textSecondary) }
+            if (ConfigManager.liteMode && size != null) SaveButton(path)
         }
         loading?.let { Progress(it, c.accent) }
         failed?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = c.danger) }
+    }
+}
+
+/** P3: A0 Lite's files are in the app's own folder, where no other app sees them; "Save" puts a copy where the user says. */
+@Composable
+private fun SaveButton(path: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val name = ServerLinks.name(path)
+    val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(type)) { to ->
+        if (to != null) scope.launch {
+            val said = runCatching {
+                withContext(Dispatchers.IO) {
+                    ChatsHub.liteFile(context, path).inputStream().use { from -> context.contentResolver.openOutputStream(to)!!.use { from.copyTo(it) } }
+                }
+            }.fold({ "Saved $name." }, { (it as? PocketApiException)?.message ?: "This file cannot be saved." })
+            Toast.makeText(context, said, Toast.LENGTH_LONG).show()
+        }
+    }
+    TextButton(onClick = { save.launch(name) }, modifier = Modifier.semantics { contentDescription = "Save $name" }) {
+        Text("Save", style = MaterialTheme.typography.labelMedium, color = LocalPocket.current.accent)
     }
 }
 

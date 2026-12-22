@@ -30,4 +30,37 @@ class A0LiteMessagesTest {
         assertEquals((1..5).toList(), m.map { it.no })
         assertEquals(true, m.all { it.isFinal && it.timestamp == 1_700_000_000.0 })
     }
+
+    private val cat = "/data/data/app/files/work/cat.png"
+    private fun image(path: String) = """{"type": "text", "text": "Image $path:"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}"""
+    private fun refused(path: String) = """{"type": "text", "text": "Image $path:"}, {"type": "text", "text": "[An image was here. The model refused the request with it, so it was removed from the conversation.]"}"""
+    private fun user(parts: String) = """{"role": "user", "content": [$parts]}"""
+    private fun words(text: String) = """{"type": "text", "text": "$text"}"""
+    private fun says(text: String) = """{"role": "assistant", "content": "$text"}"""
+
+    /** P1 (James's phone, the cat): the picture the agent looked at came as a user bubble "Image <path>:". */
+    @Test fun aPictureTheAgentShowedGoesWithItsNextWords() {
+        val m = A0Lite.messages(listOf(user(words("draw a cat")), user(image(cat)), says("Here it is.")))
+        assertEquals(listOf("user" to "draw a cat", "assistant" to "Here it is."), m.map { it.role to it.content })
+        assertEquals(listOf(emptyList(), listOf(cat)), m.map { it.attachments })
+        val soon = A0Lite.messages(listOf(user(words("draw a cat")), user(image(cat))))       // while the agent still works
+        assertEquals(listOf("user" to emptyList(), "assistant" to listOf(cat)), soon.map { it.role to it.attachments })
+    }
+
+    @Test fun aPictureBehindTheUsersWordsIsTheUsers() {
+        val m = A0Lite.messages(listOf(user(words("what is this?") + ", " + image(cat)), says("A cat.")))
+        assertEquals(listOf("user" to "what is this?", "assistant" to "A cat."), m.map { it.role to it.content })
+        assertEquals(listOf(listOf(cat), emptyList()), m.map { it.attachments })
+    }
+
+    @Test fun aRefusedPictureSaysSoInOneShortLine() {
+        val m = A0Lite.messages(listOf(user(words("what is this?") + ", " + refused(cat) + ", " + refused(cat)), user(refused(cat)), says("I cannot see it.")))
+        assertEquals(listOf("user" to "what is this?\n${A0Lite.UNSEEN}", "assistant" to A0Lite.UNSEEN, "assistant" to "I cannot see it."), m.map { it.role to it.content })
+        assertEquals(listOf(listOf(cat), listOf(cat), emptyList()), m.map { it.attachments })
+    }
+
+    @Test fun theUsersOwnWordsAreNeverTakenForAPicture() {                  // CONTROL
+        val m = A0Lite.messages(listOf(user(words("Image of a cat:") + ", " + image(cat)), user(words("Image x.png:")), """{"role": "user", "content": "Image y.png:"}"""))
+        assertEquals(listOf("Image of a cat:", "Image x.png:", "Image y.png:"), m.map { it.content })
+    }
 }

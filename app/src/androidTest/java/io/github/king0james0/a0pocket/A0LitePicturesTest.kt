@@ -1,0 +1,92 @@
+package io.github.king0james0.a0pocket
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.king0james0.a0pocket.config.ConfigManager
+import io.github.king0james0.a0pocket.lite.A0Lite
+import io.github.king0james0.a0pocket.lite.LiteFiles
+import io.github.king0james0.a0pocket.lite.LiteLink
+import io.github.king0james0.a0pocket.ui.setup.FirstStartText
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * P1-P3 on the real chat screen: the model draws a picture, looks at it and links it, a text file and a link that leads
+ * out of the work folder ([StubModel], "draw a cat"). It needs no app data: `adb shell pm clear` first.
+ */
+@RunWith(AndroidJUnit4::class)
+class A0LitePicturesTest {
+    @get:Rule val ui = createEmptyComposeRule()
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+    private val stub = StubModel()
+
+    @After fun tearDown() = stub.close()
+
+    private fun count(text: String) = ui.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().size
+    private fun described(text: String) = ui.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().size
+    private fun waitFor(what: String, ok: () -> Boolean) {
+        if (runCatching { ui.waitUntil(30_000, ok) }.isSuccess) return
+        shot("failed")
+        throw AssertionError("not seen: $what")
+    }
+    private fun shot(name: String) {
+        ui.waitForIdle()
+        val dir = File(app.getExternalFilesDir(null), "s8").apply { mkdirs() }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            ?.let { b -> File(dir, "p-$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    }
+
+    @Test fun whatTheAgentMakesShowsInTheChat() {
+        setUpLite(app, stub, "sk-throwaway-${System.nanoTime()}")
+        ConfigManager.liteMode = true
+        ConfigManager.agree(FirstStartText.VERSION)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        ActivityScenario.launch(MainActivity::class.java).use {
+            waitFor("the composer") { count("Message") > 0 }
+            ui.onNodeWithText("Message").performTextInput("draw a cat")
+            ui.waitForIdle()
+            ui.onNodeWithText("Send").performClick()
+            val picture = "Picture cat.png. Tap to open it full screen"
+            waitFor("the reply") { count("Here is your cat.") > 0 }
+            waitFor("the picture") { described(picture) > 0 }
+            waitFor("the text file's row, with its size and Save") { described("Save notes.txt") > 0 && count("1 KB") > 0 }
+            shot("1-cat")
+            assertEquals("shown and linked twice: one picture", 1, described(picture))
+            assertEquals("P1: A0 Lite's own picture note is no bubble", 0, count("Image /data"))
+            assertEquals("a link that leads out of the work folder has no row", 0, described("Save secret.txt"))
+            ui.onNodeWithContentDescription(picture).performClick()
+            waitFor("the picture full screen") { described("Close") > 0 }
+            shot("2-full")
+            ui.onNodeWithContentDescription("Close").performClick()
+
+            val refused = runCatching { LiteFiles.find(app, LiteLink.chat, "${A0Lite.work(app)}/secret.txt") }.exceptionOrNull()?.message
+            assertTrue("the link was made", java.nio.file.Files.isSymbolicLink(File(A0Lite.work(app), "secret.txt").toPath()))
+            assertEquals("house rule 35", "This file is outside A0 Lite's work folder.", refused)
+            assertEquals("CONTROL", "milk\n", LiteFiles.find(app, LiteLink.chat, "notes.txt").readText())
+
+            File(A0Lite.work(app), "cat.png").delete()
+        }
+        ActivityScenario.launch(MainActivity::class.java).use {                      // a picture that is gone says so
+            waitFor("the composer again") { count("Message") > 0 }
+            ui.onNodeWithContentDescription("Open chats").performClick()
+            waitFor("the chat in the list") { count("draw a cat") > 0 }
+            ui.onNodeWithText("draw a cat", substring = true).performClick()
+            waitFor("why there is no picture") { count("cat.png: This file is no longer on the phone.") > 0 }
+            shot("3-gone")
+        }
+    }
+}

@@ -15,8 +15,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
@@ -34,6 +37,7 @@ import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.markdownAnnotator
 import io.github.king0james0.a0pocket.chats.ChatsHub
+import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import kotlinx.coroutines.launch
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
@@ -61,6 +65,7 @@ internal fun dollarText(content: String, node: ASTNode): String? =
  * tables. A user's own text stays plain. Table cells wrap instead of cutting the text off, as the library's own table
  * does. A tap on a link (B4): a web link opens the browser; a `file://` or `img://` link downloads the file from
  * Agent Zero (`files_get`) and opens it in the phone's app; any other link says it cannot open. A tap never does nothing.
+ * In an A0 Lite chat the file is the phone's own (P3): a picture opens here, any other file in the phone's app.
  */
 @Composable
 fun ReplyText(text: String) {
@@ -70,17 +75,20 @@ fun ReplyText(text: String) {
     val system = LocalUriHandler.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var picture by remember { mutableStateOf<android.graphics.Bitmap?>(null) }          // P3: a linked picture of A0 Lite, full screen
+    picture?.let { PictureViewer(it) { picture = null } }
     val web = remember(system, context, scope) {
         object : UriHandler {
             override fun openUri(uri: String) {
                 val say = { s: String -> Toast.makeText(context, s, Toast.LENGTH_LONG).show() }
-                when (val target = ServerLinks.target(uri)) {
+                val lite = ConfigManager.liteMode
+                when (val target = ServerLinks.target(uri, lite)) {
                     is ServerLinks.Target.Web -> system.openUri(target.url)
                     is ServerLinks.Target.File -> {
-                        say("Downloading ${ServerLinks.name(target.path)}…")
+                        if (!lite) say("Downloading ${ServerLinks.name(target.path)}…")
                         scope.launch {
                             runCatching { ChatsHub.fetchServerFile(context, target.path) }
-                                .onSuccess { ChatsHub.open(context, it) }
+                                .mapCatching { if (lite && ServerLinks.isPicture(it.name)) picture = decodePicture(it) else ChatsHub.open(context, it) }
                                 .onFailure { say(it.message ?: "This file cannot be downloaded.") }
                         }
                     }

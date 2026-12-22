@@ -35,6 +35,9 @@ import kotlin.concurrent.thread
  * - a user message with "slow": 40 pieces, 0.25 s apart (for Stop);
  * - with "fail": a 400 answer (an error the app must show as a sentence);
  * - with "python": one terminal call that runs `python3` and fetches this stub's model list ([python]);
+ * - with "draw a cat": one terminal call that draws `cat.png`, writes `notes.txt`, shows itself the picture with A0
+ *   Lite's `image` and makes a link that leads out of the work folder ([CAT]); then a reply that names all of them
+ *   ([CAT_REPLY]); a picture of the user's: "I see a picture.";
  * - any other user message: one terminal call, `ls` plus a check that the key is not in the shell;
  * - after a tool result: "The tool said: " and the start of what it printed.
  */
@@ -106,10 +109,12 @@ class StubModel(private val delayMs: Long = 0) {
         fun piece(s: String) = event(buildJsonObject { putJsonArray("choices") { addJsonObject { putJsonObject("delta") { put("content", s) } } } })
         when {
             role == "user" && "slow" in text -> for (i in 0 until 40) { piece("slow$i "); Thread.sleep(250) }
+            role == "user" && "image_url" in text ->
+                piece(if (messages.getOrNull(messages.size - 2)?.jsonObject?.get("role") == JsonPrimitive("tool")) CAT_REPLY else "I see a picture.")
             role == "user" -> event(buildJsonObject {
                 putJsonArray("choices") { addJsonObject { putJsonObject("delta") { putJsonArray("tool_calls") { addJsonObject {
                     put("index", 0); put("id", "call_${requests.size}"); put("type", "function")
-                    val command = if ("python" in text) python() else COMMAND
+                    val command = if ("python" in text) python() else if ("draw a cat" in text) CAT else COMMAND
                     putJsonObject("function") { put("name", "terminal"); put("arguments", buildJsonObject { put("command", command) }.toString()) }
                 } } } } }
             })
@@ -291,6 +296,14 @@ class StubModel(private val delayMs: Long = 0) {
     }
 
     companion object {
+        private const val WORK = "/data/data/io.github.king0james0.a0pocket/files/work"
+        /** A 64 x 64 PNG in one colour, drawn with the standard library, and what James's model did with its cat. */
+        private const val CAT = """python3 -c "import zlib, struct as s; c = lambda t, d: s.pack('>I', len(d)) + t + d + s.pack('>I', zlib.crc32(t + d)); """ +
+            """open('cat.png', 'wb').write(bytes([137, 80, 78, 71, 13, 10, 26, 10]) + c(b'IHDR', s.pack('>IIBBBBB', 64, 64, 8, 2, 0, 0, 0)) + """ +
+            """c(b'IDAT', zlib.compress((bytes(1) + bytes([255, 128, 0]) * 64) * 64)) + c(b'IEND', b''))"; """ +
+            "echo milk > notes.txt; ln -sf ../a0lite/config/.a0lite/config.json secret.txt; \$A0LITE image \$PWD/cat.png"
+        const val CAT_REPLY = "Here is your cat.\n\n![cat](sandbox:$WORK/cat.png)\n\n[Download the cat](sandbox:$WORK/cat.png)\n\n" +
+            "The list is [notes.txt](notes.txt). The key is in $WORK/secret.txt."
         const val COMMAND = "ls; echo key-lines=$(env | grep -c STUB_API_KEY); seq 1 12"    // seq: output long enough to fold
         /** L5's planted key: it must reach the stub, and no command, file or log. */
         const val PLANTED = "sk-a0p10-planted-7f3a9c51"

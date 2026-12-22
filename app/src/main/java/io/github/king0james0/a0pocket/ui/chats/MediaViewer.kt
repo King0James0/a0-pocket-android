@@ -1,6 +1,7 @@
 package io.github.king0james0.a0pocket.ui.chats
 
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
@@ -53,6 +54,11 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import io.github.king0james0.a0pocket.api.PocketApiException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.IOException
 
 /**
  * Full-screen viewers for a chat file (James, 2026-12-04): a picture with pinch zoom (a double tap resets it),
@@ -77,6 +83,15 @@ internal fun FullScreen(onClose: () -> Unit, content: @Composable BoxScope.() ->
                 Icon(Icons.Outlined.Close, contentDescription = "Close", tint = Color.White)
             }
         }
+    }
+}
+
+/** A picture file, turned by its EXIF orientation (BitmapFactory showed a photo sideways). */
+internal suspend fun decodePicture(file: File): Bitmap = withContext(Dispatchers.Default) {
+    try {
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+    } catch (e: IOException) {
+        throw PocketApiException(0, "bad_picture", "This picture cannot be shown.")
     }
 }
 

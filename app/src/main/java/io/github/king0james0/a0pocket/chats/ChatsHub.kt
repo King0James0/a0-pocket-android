@@ -12,6 +12,7 @@ import io.github.king0james0.a0pocket.api.models.PocketCompacted
 import io.github.king0james0.a0pocket.api.models.PocketProject
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.lite.LiteBackend
+import io.github.king0james0.a0pocket.lite.LiteFiles
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.live.PocketServer
@@ -274,9 +275,15 @@ object ChatsHub {
             else PocketApiException(r.code, "http_${r.code}", "The server answered ${r.code}.")
         }
 
-    /** B4: a file Agent Zero names in a reply, by its server path, through `files_get`; kept in the same cache. */
+    /** P2, P3: a file on this phone that the open A0 Lite chat names; throws the sentence when it may not or cannot open. */
+    fun liteFile(context: Context, path: String): File = LiteFiles.find(context, liteStore.openId, path)
+
+    /**
+     * B4: a file Agent Zero names in a reply, by its server path, through `files_get`; kept in the same cache. In A0 Lite
+     * mode the phone's own file, with no server call.
+     */
     suspend fun fetchServerFile(context: Context, path: String, progress: (got: Long, total: Long) -> Unit = { _, _ -> }): File =
-        try {
+        if (ConfigManager.liteMode) withContext(Dispatchers.IO) { liteFile(context, path) } else try {
             download(serverFile(context, path), { api().filesRequest(path) }, progress, ::refusal)
         } catch (e: java.io.IOException) {
             throw lost()
@@ -290,6 +297,7 @@ object ChatsHub {
      * is kept for the session (a refusal too, so a refused row asks once), a lost network is not.
      */
     suspend fun serverFileSize(context: Context, path: String): Result<Long> = withContext(Dispatchers.IO) {
+        if (ConfigManager.liteMode) return@withContext runCatching { liteFile(context, path).length() }
         val have = serverFile(context, path)
         if (have.length() > 0) return@withContext Result.success(have.length())
         val key = "${PocketServer.url}|$path"

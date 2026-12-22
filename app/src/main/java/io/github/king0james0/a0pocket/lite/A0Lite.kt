@@ -92,20 +92,52 @@ object A0Lite {
      * 2026-12-21: "user should only see results"): the commands the agent ran, what they printed, A0 Lite's notes and
      * the system prompt are not shown; Restricted mode's question still shows each command before it runs. A0 Lite
      * keeps no time per message: each gets [time], the seconds when the file was last written.
+     *
+     * A picture is A0 Lite's own pair of parts, `Image <path>:` and the picture (plugins/a0lite/image). Behind the user's
+     * words it is the user's. Alone it is one the agent looked at, in a user message A0 Lite made: it goes with the
+     * agent's next words, or in a bubble of its own while there are none.
      */
     fun messages(lines: List<String>, time: Double = 0.0): List<PocketMessage> {
-        val rows = mutableListOf<Pair<String, String>>()
+        val rows = mutableListOf<Said>()
+        val seen = mutableListOf<String>()                              // the agent's pictures that wait for its next words
         for (line in lines) {
             val m = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
             val role = m.str("role")
-            if (role == "user" || role == "assistant") text(m["content"]).takeIf { it.isNotBlank() }?.let { rows += role to it }        }
-        return rows.mapIndexed { i, (role, text) -> PocketMessage(i + 1, "${i + 1}", role, text, time, true) }
+            if (role != "user" && role != "assistant") continue
+            val said = said(role, m["content"])
+            when {
+                role == "user" && said.text.isBlank() -> seen += said.pictures
+                role == "user" && said.text == UNSEEN -> rows += said.copy(role = "assistant")
+                role == "user" -> rows += said
+                said.text.isNotBlank() -> { rows += said.copy(pictures = seen.toList()); seen.clear() }
+            }
+        }
+        if (seen.isNotEmpty()) rows += Said("assistant", "", seen)
+        return rows.mapIndexed { i, r -> PocketMessage(i + 1, "${i + 1}", r.role, r.text, time, true, r.pictures.distinct()) }
     }
 
-    private fun text(content: kotlinx.serialization.json.JsonElement?): String = when (content) {
-        is JsonPrimitive -> content.contentOrNull.orEmpty()
-        is JsonArray -> content.mapNotNull { (it as? JsonObject)?.str("text")?.takeUnless { t -> NOTE.containsMatchIn(t) } }.joinToString("\n")
-        else -> ""
+    private data class Said(val role: String, val text: String, val pictures: List<String>)
+
+    private val PICTURE = Regex("^Image (.+):$")
+    /** What A0 Lite puts in a picture's place when the model refused it (plugins/a0lite/image/extensions/refused.py). */
+    private const val REFUSED = "[An image was here."
+    const val UNSEEN = "The model could not see this picture."
+
+    private fun said(role: String, content: kotlinx.serialization.json.JsonElement?): Said {
+        if (content !is JsonArray) return Said(role, (content as? JsonPrimitive)?.contentOrNull.orEmpty(), emptyList())
+        val parts = content.mapNotNull { it as? JsonObject }
+        val pictures = mutableListOf<String>()
+        val words = mutableListOf<String>()
+        parts.forEachIndexed { i, part ->
+            val text = part.str("text") ?: return@forEachIndexed
+            val next = parts.getOrNull(i + 1)
+            val path = PICTURE.find(text)?.groupValues?.get(1)
+                ?.takeIf { next?.str("type") == "image_url" || next?.str("text")?.startsWith(REFUSED) == true }
+            if (path != null) pictures += path
+            else if (text.startsWith(REFUSED)) words += UNSEEN
+            else if (!NOTE.containsMatchIn(text)) words += text
+        }
+        return Said(role, words.distinct().joinToString("\n"), pictures)
     }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull

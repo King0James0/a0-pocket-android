@@ -1,5 +1,6 @@
 package io.github.king0james0.a0pocket.ui.chats
 
+import java.io.File
 import java.net.URLDecoder
 
 /**
@@ -40,11 +41,42 @@ object ServerLinks {
         return Found(text, pictures.take(MAX), files.take(MAX))
     }
 
-    /** What a tap on a link in a reply does: a web page opens in the browser, a server file downloads, anything else is refused. */
-    fun target(uri: String): Target = when {
+    // A0 Lite's models link a file on the phone as markdown, `sandbox:<path>` (ChatGPT's own form) or the bare path
+    private val LINK = Regex(BOX + """|(!?)\[[^\]]*]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)""")
+    private val NAMED = Regex("""(?<![\w/.:~\-])(?:sandbox:|file://|img://)?$PATH""")
+    private val SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
+    /**
+     * P2, P3: the same for a reply of A0 Lite, whose files are on this phone. [file] gives the file behind a path, or
+     * null for one that is not there or not A0 Lite's to show (LiteFiles.find). A picture drawn in the reply is always in
+     * the answer, so one that is gone says so; any other path only when its file is there.
+     */
+    fun findLocal(reply: String, file: (String) -> File?): Found {
+        val pictures = LinkedHashSet<String>()
+        val files = LinkedHashSet<String>()
+        fun add(path: String) { if (isPicture(path)) pictures += path else files += path }
+        val text = LINK.replace(reply) { m ->
+            val path = (target(m.groupValues[2], lite = true) as? Target.File)?.path          // none: a code box, a web link
+            val drawn = path != null && m.groupValues[1] == "!"
+            path?.let { file(it)?.path ?: it.takeIf { drawn } }?.let(::add)
+            if (drawn) "" else m.value
+        }
+        NAMED.findAll(LINK.replace(reply, " ")).forEach { m -> (file(m.groupValues[1]) ?: file(decode(m.groupValues[1])))?.let { add(it.path) } }
+        return Found(text, pictures.take(MAX), files.take(MAX))
+    }
+
+    fun isPicture(path: String) = path.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "heic")
+
+    /**
+     * What a tap on a link in a reply does: a web page opens in the browser, a server file downloads, anything else is
+     * refused. In an A0 Lite chat ([lite]) `sandbox:` and a path without a scheme are files too.
+     */
+    fun target(uri: String, lite: Boolean = false): Target = when {
         uri.startsWith("https://", ignoreCase = true) || uri.startsWith("http://", ignoreCase = true) -> Target.Web(uri)
         uri.startsWith("file://", ignoreCase = true) -> Target.File(decode(uri.substring(7)))
         uri.startsWith("img://", ignoreCase = true) -> Target.File(decode(uri.substring(6)))
+        lite && uri.startsWith("sandbox:", ignoreCase = true) -> Target.File(decode(uri.substring(8)).replace(Regex("^/{2,}"), "/"))
+        lite && uri.isNotEmpty() && !uri.startsWith("#") && !SCHEME.containsMatchIn(uri) -> Target.File(decode(uri))
         else -> Target.Other
     }
 
