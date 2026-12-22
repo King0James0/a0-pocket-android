@@ -70,6 +70,10 @@ object LiteLink {
     private val _usage = MutableStateFlow<LiteUsage?>(null)
     val usage: StateFlow<LiteUsage?> = _usage
     private val totals by lazy { app.getSharedPreferences("a0lite_usage", Context.MODE_PRIVATE) }
+    private val errors = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** E1: the last thing that went wrong in this chat. A new chat fails before its screen reads it, so the sentence is kept here. */
+    fun error(chat: String): String? = errors[chat]
 
     fun init(context: Context) {
         app = context.applicationContext
@@ -271,7 +275,10 @@ object LiteLink {
                 put("context_id", id); put("type", type)
                 fields.forEach { (k, v) -> if (v is Number) put(k, v) else if (v is Boolean) put(k, v) else put(k, v.toString()) }
             })
+            fun note(sentence: String) { errors[id] = sentence; store.note(id, sentence) }
             val text = e.str("text").orEmpty()
+            // a turn that starts, ends or gets the model's answer clears the last sentence; a failed turn's own comes after its end
+            if (e.str("event") in setOf("busy", "count")) errors.remove(id)
             when (e.str("event")) {
                 "delta" -> {
                     val no = live ?: ((store.view(id).value.messages.filter { it.final }.maxOfOrNull { it.no } ?: 0) + 1).also { live = it }
@@ -280,9 +287,9 @@ object LiteLink {
                 "state" -> if (text.isNotBlank()) event("activity", "heading" to text)
                 "tool" -> event("activity", "heading" to A0LiteService.RUNNING)
                 "busy" -> event("state", "running" to (e["running"] as? JsonPrimitive)?.booleanOrNull.let { it == true })
-                "error" -> store.note(id, text)
-                "waiting" -> store.note(id, "A0 Lite cannot reach the model ($text). It keeps trying. Stop ends the turn.")
-                "gone" -> { event("state", "running" to false); store.note(id, "A0 Lite stopped. Send a message to start it again.") }
+                "error" -> note(text)
+                "waiting" -> note("A0 Lite cannot reach the model ($text). It keeps trying. Stop ends the turn.")
+                "gone" -> { event("state", "running" to false); note("A0 Lite stopped. Send a message to start it again.") }
             }
             if (e.str("event") in setOf("state", "result", "say", "busy")) {
                 live = null
@@ -305,7 +312,7 @@ object LiteBackend : ChatBackend {
         val file = File(dir, "messages.jsonl")
         val all = if (file.isFile) A0Lite.messages(file.readLines(), file.lastModified() / 1000.0) else emptyList()
         PocketHistory(true, contextId, all.filter { beforeNo == null || it.no < beforeNo }.takeLast(PAGE), "", 0,
-            running = LiteLink.chat == contextId && LiteLink.running, paused = false)
+            running = LiteLink.chat == contextId && LiteLink.running, paused = false, error = LiteLink.error(contextId))
     }
 
     override suspend fun send(contextId: String?, text: String, attachments: List<String>): PocketSent {

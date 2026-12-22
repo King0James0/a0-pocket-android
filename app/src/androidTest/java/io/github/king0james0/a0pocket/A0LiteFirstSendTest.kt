@@ -11,7 +11,11 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.king0james0.a0pocket.config.ConfigManager
+import io.github.king0james0.a0pocket.lite.A0Lite
+import io.github.king0james0.a0pocket.lite.LiteLink
+import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.ui.setup.FirstStartText
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -42,6 +46,29 @@ class A0LiteFirstSendTest {
             java.io.File(dir, "r9-failed.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         }
         throw AssertionError("not seen in ${ms / 1000} s: $what")
+    }
+
+    /** E1: with no model, the first message of a new chat ended with no reply and no reason (0.3.0, twice of three). */
+    @Test fun withNoModelTheFirstMessageSaysWhy() {
+        LiteModel.clear()
+        val root = A0Lite.root(app).apply { mkdirs() }
+        for (name in listOf("config.json", ".env")) java.io.File(root, name).delete()
+        ConfigManager.liteMode = true
+        ConfigManager.agree(FirstStartText.VERSION)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        repeat(3) { n ->
+            runBlocking { LiteLink.restart() }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                ui.waitUntil(60_000) { has(hasText("Message")) }
+                ui.onNodeWithText("Message").performTextInput("hello $n")
+                ui.waitForIdle()
+                ui.onNodeWithText("Send").performClick()
+                wait("the opened chat", 60_000) { has(hasText("hello $n") and !hasSetTextAction()) && !has(hasText("Starting A0 Lite")) }
+                wait("why there is no reply", 20_000) { has(hasText("No model is set. Open Settings, then \"Model for A0 Lite\", and choose one.")) }
+                Thread.sleep(2_000)                                  // a later read of the chat must not wipe it
+                assertTrue("the reason stays", has(hasText("No model is set.", substring = true)))
+            }
+        }
     }
 
     @Test fun theFirstMessageShowsBeforeTheChatIsMade() {

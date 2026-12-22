@@ -103,7 +103,7 @@ class ChatStore(
         }
         f.update {
             it.copy(messages = merge(emptyList(), h.messages.map(::bubble)), running = h.running, paused = h.paused,
-                logGuid = h.logGuid, logVersion = h.logVersion, loaded = true, gone = false, error = null,
+                logGuid = h.logGuid, logVersion = h.logVersion, loaded = true, gone = false, error = h.error,
                 olderAvailable = h.messages.size >= PAGE, activity = if (h.running) it.activity else emptyList())
         }
         if (openId == contextId) subscribe(contextId, h.logGuid, h.logVersion)

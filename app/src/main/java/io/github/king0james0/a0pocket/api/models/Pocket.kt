@@ -2,6 +2,7 @@ package io.github.king0james0.a0pocket.api.models
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 // The plugin's phone contract (CONTRACT.md, contract 1.1). Field names are the contract's.
 
@@ -63,6 +64,8 @@ data class PocketHistory(
     @SerialName("log_version") val logVersion: Int,
     val running: Boolean,
     val paused: Boolean,
+    /** Not the contract's: A0 Lite's last error in this chat, from the app itself (LiteBackend); a server's is null. */
+    @Transient val error: String? = null,
 )
 
 @Serializable

@@ -30,11 +30,12 @@ class ChatStoreTest {
         var sendGate: CompletableDeferred<Unit>? = null
         var sendFails = false
         var histories = 0
+        var error: String? = null
 
         override suspend fun history(contextId: String, beforeNo: Int?): PocketHistory {
             histories++
             historyError?.let { throw it }
-            return PocketHistory(true, contextId, messages.toList(), "g1", 7, running, false)
+            return PocketHistory(true, contextId, messages.toList(), "g1", 7, running, false, error)
         }
 
         override suspend fun send(contextId: String?, text: String, attachments: List<String>): PocketSent {
@@ -49,6 +50,19 @@ class ChatStoreTest {
 
         override suspend fun pause(contextId: String, paused: Boolean) {}
         override suspend fun stop(contextId: String) {}
+    }
+
+    /** E1: A0 Lite's first message fails before the chat's screen opens; the screen's first read must not wipe the reason. */
+    @Test
+    fun anErrorTheBackendKeepsStaysAfterTheChatIsRead() = runBlocking {
+        val f = Fake().apply { error = "No model is set." }
+        val s = ChatStore(f, this, subscribe = { _, _, _ -> })
+        s.note("a", "No model is set.")
+        s.open("a")
+        assertEquals("No model is set.", s.view("a").value.error)
+        f.error = null                                              // CONTROL: a server keeps none, so a read clears the old one
+        s.reload("a")
+        assertEquals(null, s.view("a").value.error)
     }
 
     private fun ev(s: String): JsonObject = Json.parseToJsonElement(s).jsonObject
