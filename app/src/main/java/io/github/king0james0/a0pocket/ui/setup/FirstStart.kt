@@ -29,13 +29,14 @@ import io.github.king0james0.a0pocket.ui.theme.PocketSize
 import io.github.king0james0.a0pocket.ui.theme.PocketTheme
 
 /**
- * L4 and L11: the first-start texts, word for word as James approved them (DRAFT 2, 2026-12-20, house rule 32).
+ * L4 and L11: the first-start texts, word for word as James approved them (2026-12-20; T1 for 0.3.1, 2026-12-21).
  * A change to the agreement raises [VERSION], and the app asks again.
  */
 object FirstStartText {
-    const val VERSION = 2                                   // 2: point 2 names a website (R5, James 2026-12-21: "A")
+    const val VERSION = 3                                   // 3: point 2 names the phone's speech service (T1, James 2026-12-21: "A")
     const val LITE = "A0 Lite, on this phone"
-    const val LITE_LINE = "The agent runs on your phone. You bring a model: an API key, your ChatGPT plan, or your own model server."
+    const val LITE_LINE = "The agent runs on your phone. You bring a model: an API key, your ChatGPT plan, your own model server, " +
+        "or a small model that runs on this phone."
     const val SERVER = "Agent Zero, on your server"
     const val SERVER_LINE = "The agent runs on your own Agent Zero server. This phone is the remote control."
     const val BOTH = "You can set up both later, in Settings."
@@ -46,18 +47,23 @@ object FirstStartText {
         "How it works." to "You write a message. The app sends it to the model you chose. The model answers. " +
             "The model can also ask to run a command on this phone. The app shows you each command, and by default it waits for your OK.",
         // R5 (James, 2026-12-21: "text ok", and "the chat so far" removed everywhere): A0 Lite's shell has python3
-        "What it can do on a phone." to "It can chat, write and plan. It can run commands in the app's own folder: make and " +
-            "read files, use the small set of tools that Android has, and run Python. With Python it can read web pages and " +
-            "public data, such as prices.",
+        "What it can do on a phone." to "It can chat, write and plan. You can give it photos, videos, voice notes and files. It can " +
+            "show you the pictures and files that it makes. With Claude, OpenAI, a ChatGPT plan or Gemini it can search the web " +
+            "and list its sources. It can run commands in the app's own folder: make and read files, use the small set of tools " +
+            "that Android has, and run Python. With Python it can read web pages and public data, such as prices.",
         "What it cannot do on a phone." to "Android's command line is small. There is no package installer, no git and no compiler, " +
             "and Python has only its standard parts. It cannot see other apps' data. It cannot do everything the same agent can do " +
-            "on a computer.",
-        "What leaves your phone." to "Your messages and the output of commands go to the model provider you chose " +
-            "(for example Anthropic, OpenAI, Google, xAI, or your own server). A command can also reach a website, for example to " +
-            "read a price. The app shows you each command first, unless you turned on Unrestricted. Nothing goes to the maker of " +
+            "on a computer. Not every model can see pictures; the app tells you when yours cannot.",
+        "What leaves your phone." to "Your messages, the pictures and files you add, and the output of commands go to the model " +
+            "provider you chose (for example Anthropic, OpenAI, Google, xAI, or your own server). A web search runs at that " +
+            "provider. A voice note goes to Gemini as sound, or to OpenAI to be written out if you use an OpenAI API key. With any " +
+            "other model, your phone's own speech service writes it out; on some phones that service sends the sound to its maker, " +
+            "often Google. With a model on this phone, your messages stay on the phone. A command can also reach a website, for " +
+            "example to read a price. The app shows you each command first, unless you turned on Unrestricted. Nothing goes to the maker of " +
             "A0 Pocket. There is no telemetry.",
         "What it costs." to "An API key spends real money at your provider. The app shows the tokens used. Your provider's bill is " +
-            "the truth. A ChatGPT plan adds no bill: what A0 Lite does counts against your plan's usage limits.",
+            "the truth. A ChatGPT plan adds no bill: what A0 Lite does counts against your plan's usage limits. " +
+            "Web searches and written-out voice notes can cost extra; the model page names the price. A model on this phone costs nothing.",
     )
 
     val ABOUT_SERVER = listOf(
@@ -75,6 +81,7 @@ object FirstStartText {
             "1. A0 Pocket has no account, no telemetry and no analytics. The maker of A0 Pocket receives nothing from this app.",
             "2. Your chats, keys and settings stay on this phone, or go only to the server or the model provider that you chose. " +
                 "In A0 Lite, a command that the agent runs can also send data to a website, for example to read a price. " +
+                "Your phone's speech service can write out a voice note; on some phones it sends the sound to its maker. " +
                 "Their own terms and privacy rules apply to what they receive.",
             "3. Keys and sign-ins are kept in this phone's secure store. \"Disconnect\", \"Remove key\" and \"Sign out\" delete them.",
         ),
