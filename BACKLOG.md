@@ -2,7 +2,7 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
-- **OPEN (0.3.1, James 2026-12-21)** **A picture or a file that the A0 Lite agent makes never reaches the
+- **BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 1, commit 91bf3a0 (checked on the rig emulator; the phone check is still to do)** **A picture or a file that the A0 Lite agent makes never reaches the
   screen, and A0 Lite's own picture note shows as a user bubble.** Found by James on his phone after the
   0.3.0 release: "make me a cat picture" with a ChatGPT plan. The model drew `files/work/cat.png` with
   Python, then ran A0 Lite's `image` command on it; that command attaches the text part
@@ -41,7 +41,7 @@ Known gaps, each with the bar that closes it. Newest first.
   recorded on while the app was minimized, but after Stop it was not placed in the chat.** Not seen on the
   rig emulator (VoiceServiceTest OK in every run). Bar: reproduced on a phone with the logcat lines of
   `VoiceService`, then a guard test RED before the fix.
-- **OPEN (test flake)** **PythonSelfTest fails on its network line only:** `https` to
+- **BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 1, commit db8d692 (10 runs in a row green)** **PythonSelfTest fails on its network line only:** `https` to
   `expired.badssl.com` is refused by that site, so the "a bad certificate is refused" check cannot tell a
   refusal by the site from a refusal by Python's certificate check. Bar: the check uses a local TLS server
   with an expired throwaway certificate, so it needs no outside site.
