@@ -21,6 +21,7 @@ import io.github.king0james0.a0pocket.python.PythonRuntime
 import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -63,6 +64,8 @@ object LiteLink {
         private set
     @Volatile var running = false
         private set
+    /** The open chat is a new one that got no message yet: the next new chat is this one. */
+    @Volatile private var unused = false
     private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 1024)
     val events: SharedFlow<JsonObject> = _events
     /** L8: the open chat's commands that wait for the user's Allow or Deny. */
@@ -88,7 +91,7 @@ object LiteLink {
 
     /** Opens the saved chat [want], or a new chat when it is null, and returns its id. */
     suspend fun open(want: String?): String = lock.withLock {
-        if (want != null && want == chat && socket != null) return want
+        chat?.let { if (socket != null && (want == it || want == null && unused)) return it }
         PythonRuntime.unavailableReason()?.let { throw PocketApiException(0, "no_python", it) }
         withContext(Dispatchers.IO) {
             end()
@@ -126,6 +129,7 @@ object LiteLink {
             }
             val id = (hello["chat"] as? JsonPrimitive)?.contentOrNull ?: throw notStarted()
             chat = id
+            unused = want == null
             running = (hello["running"] as? JsonPrimitive)?.booleanOrNull == true
             _asks.value = (hello["asks"] as? kotlinx.serialization.json.JsonArray).orEmpty().mapNotNull { ask(it.jsonObject) }
             _usage.value = LiteUsage(id, null, false, totals.getLong(id, -1).takeIf { it >= 0 })
@@ -147,8 +151,40 @@ object LiteLink {
         }
     }
 
+    /** X2: loads the phone model while the user still types; a running turn of another chat is left alone. */
+    fun warm(want: String?) {
+        if (ConfigManager.liteMode && LiteModel.saved.value?.kind == LiteModel.Kind.PHONE && !running) scope.launch { runCatching { LiteLink.open(want) } }
+    }
+
+    /** X2: the phone model holds up to 2 GB. Behind other apps it goes after [IDLE], but never under a running turn. */
+    fun onBackground() {
+        leaving?.cancel()
+        if (LiteModel.saved.value?.kind != LiteModel.Kind.PHONE) return
+        leaving = scope.launch {
+            delay(IDLE)
+            while (running) { delay(IDLE) }
+            left = if (unused) null else chat
+            restart()
+        }
+    }
+
+    /** Back in front: the model loads again while the user reads. */
+    fun onForeground() {
+        leaving?.cancel()
+        val id = left ?: return
+        left = null
+        warm(id)
+    }
+
+    private const val IDLE = 30_000L
+    private var leaving: Job? = null
+    private var left: String? = null
+
     /** M2: [parts] go to the model with the text (LiteMedia). */
-    fun send(text: String, parts: List<LiteMedia.Part> = emptyList(), now: Boolean = false) = write(line(if (now) "now" else "send", text, parts))
+    fun send(text: String, parts: List<LiteMedia.Part> = emptyList(), now: Boolean = false) {
+        unused = false
+        write(line(if (now) "now" else "send", text, parts))
+    }
 
     fun stop() = write(line("stop"))
 
@@ -285,7 +321,7 @@ object LiteLink {
                 put("context_id", id); put("type", type)
                 fields.forEach { (k, v) -> if (v is Number) put(k, v) else if (v is Boolean) put(k, v) else put(k, v.toString()) }
             })
-            fun note(sentence: String) { errors[id] = sentence; store.note(id, sentence) }
+            fun note(sentence: String) { errors[id] = sentence; store.note(id, sentence); LogCollector.w("A0Lite", sentence) }
             val text = e.str("text").orEmpty()
             // a new turn clears the last sentence; the end of the wait for a model (its answer, or the turn's end) clears that one
             val starts = (e["running"] as? JsonPrimitive)?.booleanOrNull == true
@@ -297,9 +333,6 @@ object LiteLink {
                 }
                 "state" -> if (text.isNotBlank()) event("activity", "heading" to text)
                 "tool" -> event("activity", "heading" to A0LiteService.RUNNING)
-                "joins" -> LiteFiles.split(text).let { (words, files) ->
-                    event("activity", "heading" to "Goes in after this step: ${words.ifEmpty { files.joinToString { it.substringAfterLast('/') } }.take(80)}")
-                }
                 "busy" -> event("state", "running" to starts)
                 "error" -> note(text)
                 "waiting" -> if (LiteModel.saved.value?.kind != LiteModel.Kind.PHONE) note("A0 Lite cannot reach the model ($text). $WAITS")
@@ -336,7 +369,7 @@ object LiteBackend : ChatBackend {
     /** M2: [attachments] are the files' paths from the work folder (LiteFiles.add); a picture also goes to the model as one. */
     override suspend fun send(contextId: String?, text: String, attachments: List<String>): PocketSent = say(contextId, text, attachments, now = false)
 
-    /** "Send now": A0 Lite's own steering; the message joins the running turn behind its next step and stops nothing. */
+    /** "Send now" (James, 2026-12-22): the running turn stops and this message is answered at once. */
     override suspend fun intervene(contextId: String, text: String, attachments: List<String>): PocketSent = say(contextId, text, attachments, now = true)
 
     private suspend fun say(contextId: String?, text: String, attachments: List<String>, now: Boolean) = withContext(Dispatchers.IO) {

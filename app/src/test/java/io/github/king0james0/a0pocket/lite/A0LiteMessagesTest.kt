@@ -74,15 +74,6 @@ class A0LiteMessagesTest {
         assertEquals("CONTROL: no files, no line", "hi", LiteFiles.message("hi", emptyList()))
     }
 
-    /** "Send now": the picture comes alone behind the tools' results, then the words with A0 Lite's note behind them. */
-    @Test fun aMessageThatJoinedARunningTurnShowsAsTheUserWroteIt() {
-        val note = "\\n\\n[user sent this while you work: answer it or take it into account, then continue the work until done; stop only when asked]"
-        val m = A0Lite.messages(listOf(user(words("go")), says("Step one."), user(image("/data/data/app/files/work/uploads/cat.png")),
-            """{"role": "user", "content": "and this\n\nFiles: uploads/cat.png$note"}""".replace("this\n\nF", "this\\n\\nF"), says("Seen.")))
-        assertEquals(listOf("user" to "go", "assistant" to "Step one.", "user" to "and this", "assistant" to "Seen."), m.map { it.role to it.content })
-        assertEquals(listOf(emptyList(), emptyList(), listOf("uploads/cat.png"), emptyList()), m.map { it.attachments })
-    }
-
     @Test fun theUsersOwnWordsAreNeverTakenForAPicture() {                  // CONTROL
         val m = A0Lite.messages(listOf(user(words("Image of a cat:") + ", " + image(cat)), user(words("Image x.png:")), """{"role": "user", "content": "Image y.png:"}"""))
         assertEquals(listOf("Image of a cat:", "Image x.png:", "Image y.png:"), m.map { it.content })

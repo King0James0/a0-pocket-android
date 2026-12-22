@@ -128,6 +128,17 @@ class A0LiteTest {
         assertTrue("both chats are in the list", LiteLink.chats().map { it.id }.containsAll(listOf(first, second)))
     }
 
+    /** X2: a new chat that was opened early (LiteLink.warm) is the one the first message goes to; it does not start twice. */
+    @Test fun aNewChatOpenedEarlyIsUsedAndOnlyOnce() = runBlocking {
+        val early = LiteLink.open(null)
+        assertEquals("a second look opens nothing new", early, LiteLink.open(null))
+        assertTrue("an empty chat is not in the list", LiteLink.chats().none { it.id == early })
+        val (first, _) = turn(null, "list the files here")
+        assertEquals("the message goes there", early, first)
+        assertTrue("the next new chat is another one", LiteLink.open(null) != first)
+        LiteLink.restart()                                 // an unused chat would serve the next test with this one's model
+    }
+
     @Test fun anErrorComesAsASentence() = runBlocking {
         val (_, events) = turn(null, "fail please")
         val error = events.firstOrNull { it.str("event") == "error" }?.str("text").orEmpty()

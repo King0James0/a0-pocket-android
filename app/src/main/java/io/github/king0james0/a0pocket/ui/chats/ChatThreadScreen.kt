@@ -39,6 +39,7 @@ import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.chats.MenuText
 import io.github.king0james0.a0pocket.chats.Queued
+import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
 import io.github.king0james0.a0pocket.ui.notifications.BellAction
@@ -92,6 +93,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                      onDeleted: () -> Unit = {}) {
     val c = LocalPocket.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(contextId) { LiteLink.warm(contextId) }
     if (contextId == null) {
         A0PocketScaffold(title = "New chat", onMenu = onMenu, actions = { BellAction() }) { pad ->
             Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding())) {

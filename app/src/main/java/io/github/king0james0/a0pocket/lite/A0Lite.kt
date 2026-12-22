@@ -62,6 +62,7 @@ object A0Lite {
         for (name in extensions) File(python, "app/$name").copyTo(File(root, "extensions/$name"), overwrite = true)
         val file = File(root, "config.json")
         var config = runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
+        if (LiteModel.saved.value == null) config = LiteModel.without(config)
         LiteModel.saved.value?.let { kept -> if (kept.kind == LiteModel.Kind.PHONE) PhoneModel.start(context, kept) else kept }?.let {
             if (it.kind == LiteModel.Kind.PHONE) Os.setenv("A0POCKET_PHONE_MODEL", "1", true)
             config = LiteModel.configure(config, it)
@@ -110,8 +111,7 @@ object A0Lite {
             val said = said(role, m["content"])
             when {
                 role == "user" && said.files.isNotEmpty() -> rows += said
-                // the user's own picture, sent into a running turn, shows with the message behind it
-                role == "user" && said.text.isBlank() -> seen += said.pictures.filterNot { "/work/uploads/" in it }
+                role == "user" && said.text.isBlank() -> seen += said.pictures
                 role == "user" && said.text == UNSEEN -> rows += said.copy(role = "assistant")
                 role == "user" -> rows += said
                 said.text.isNotBlank() -> { rows += said.copy(pictures = seen.toList()); seen.clear() }
@@ -127,8 +127,6 @@ object A0Lite {
 
     private data class Said(val role: String, val text: String, val pictures: List<String>, val files: List<String> = emptyList())
 
-    /** What A0 Lite puts behind a message that joined a running turn (prompts/steer.md). */
-    private val STEERED = Regex("\n\n\\[user sent this while you work:[^\n]*]$")
     private val PICTURE = Regex("^Image (.+):$")
     /** What A0 Lite puts in a picture's place when the model refused it (plugins/a0lite/image/extensions/refused.py). */
     private const val REFUSED = "[An image was here."
@@ -146,7 +144,7 @@ object A0Lite {
                 ?.takeIf { next?.str("type") == "image_url" || next?.str("text")?.startsWith(REFUSED) == true }
             if (path != null) pictures += path
             else if (text.startsWith(REFUSED)) words += UNSEEN
-            else if (role == "user" && !NOTE.containsMatchIn(text)) LiteFiles.split(text.replace(STEERED, "")).let { (own, given) -> words += own; files += given }
+            else if (role == "user" && !NOTE.containsMatchIn(text)) LiteFiles.split(text).let { (own, given) -> words += own; files += given }
             else if (role != "user") words += text
         }
         return Said(role, words.filter { it.isNotEmpty() }.distinct().joinToString("\n"), pictures, files)
@@ -185,6 +183,12 @@ class A0LiteService : Service() {
             thread(name = "a0lite-watch", isDaemon = true) { follow() }
         }
         return Binder()
+    }
+
+    /** The app was closed and no turn runs: the process ends with its Python and the phone model, and its memory is free. */
+    override fun onDestroy() {
+        super.onDestroy()
+        Process.killProcess(Process.myPid())
     }
 
     /** Follows the turns on a connection of its own (pocket.py's `watch`), once A0 Lite's session socket is there. */

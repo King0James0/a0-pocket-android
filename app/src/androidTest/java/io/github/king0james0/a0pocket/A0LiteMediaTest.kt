@@ -118,7 +118,7 @@ class A0LiteMediaTest {
 
     @Test fun aModelThatCannotHearGetsThePhonesWordsOrTheSentence() {
         val (_, bubble) = sent(Kind.CLAUDE, asset("tone.m4a"))
-        assertTrue("a tone has no words: ${bubble.content}", bubble.content in listOf("(voice note, written out by this phone's speech service)", LiteMedia.NO_SPEECH))
+        assertTrue("a tone has no words: ${bubble.content}", bubble.content in listOf(LiteMedia.NO_WORDS, LiteMedia.NO_SPEECH))
         assertEquals(listOf("uploads/tone.m4a"), bubble.attachments)
         assertEquals("OpenAI is not asked", 0, stub.sounds.size)
     }
@@ -129,6 +129,6 @@ class A0LiteMediaTest {
         assumeTrue("no spoken recording on this phone", speech.isFile)
         val (_, bubble) = sent(Kind.CLAUDE, speech)
         println("speech: ${bubble.content}")
-        assertTrue(bubble.content, "milk" in bubble.content && bubble.content.startsWith("(voice note, written out by this phone's speech service)\n"))
+        assertTrue("both sentences: ${bubble.content}", "milk" in bubble.content && "bank" in bubble.content && bubble.content.startsWith("(voice note, written out by this phone's speech service)\n"))
     }
 }

@@ -45,8 +45,8 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         // comes when the last activity leaves; the line drops 5 s after it.
         AppLock.init()                               // L7: a cold start asks when "Lock the app" is on
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) { AppLock.onForeground(); Live.line.onForeground() }
-            override fun onStop(owner: LifecycleOwner) { AppLock.onBackground(); Live.line.onBackground() }
+            override fun onStart(owner: LifecycleOwner) { AppLock.onForeground(); Live.line.onForeground(); LiteLink.onForeground() }
+            override fun onStop(owner: LifecycleOwner) { AppLock.onBackground(); Live.line.onBackground(); LiteLink.onBackground() }
         })
         (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {

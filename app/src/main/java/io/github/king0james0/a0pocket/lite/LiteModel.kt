@@ -240,6 +240,10 @@ object LiteModel {
         ))
     }
 
+    /** The config.json once no model is set: [configure]'s last choice goes, or A0 Lite would still call it (James, 2026-12-22). */
+    fun without(config: JsonObject): JsonObject =
+        if (Kind.entries.any { it.id == config.str("provider") }) JsonObject(config - setOf("provider", "model", "context")) else config
+
     private fun encode(c: Choice) = buildJsonObject { put("kind", c.kind.name); put("url", c.url); put("model", c.model); put("key", c.key); put("cert", c.cert) }.toString()
 
     private fun decode(text: String): Choice {

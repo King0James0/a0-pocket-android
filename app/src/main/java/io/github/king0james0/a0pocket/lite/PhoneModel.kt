@@ -78,6 +78,21 @@ object PhoneModel {
 
     fun file(context: Context, e: Entry) = File(context.filesDir, "models/${e.file}")
 
+    /**
+     * The engine's threads: one for each strong core of this phone. The weak ones hold the strong ones back (measured on a
+     * phone with 4 + 4: 8 threads wrote 17 tokens a second, 4 wrote 27). Android names each core's strength, 1024 = the
+     * strongest; a weak core has less than a third of it. A phone that does not say: half of its cores.
+     */
+    internal fun threads(strengths: List<Int>, cores: Int): Int =
+        if (strengths.isEmpty()) maxOf(1, cores / 2) else strengths.count { it * 3 >= strengths.max() }
+
+    private fun threads(): Int {
+        val cores = Runtime.getRuntime().availableProcessors()
+        return threads((0 until cores).mapNotNull { n ->
+            runCatching { File("/sys/devices/system/cpu/cpu$n/cpu_capacity").readText().trim().toInt() }.getOrNull()
+        }, cores)
+    }
+
     @Synchronized
     fun download(context: Context, e: Entry) {
         if (job?.isActive == true) return
@@ -145,7 +160,7 @@ object PhoneModel {
         val secret = ByteArray(24).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
         val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
         val process = ProcessBuilder(engine(context).path, "-m", file(context, entry).path, "--host", "127.0.0.1", "--port", "$port",
-            "--ssl-cert-file", cert.path, "--ssl-key-file", key.path, "--jinja", "-np", "1", "-c", "$CONTEXT")
+            "--ssl-cert-file", cert.path, "--ssl-key-file", key.path, "--jinja", "-np", "1", "-c", "$CONTEXT", "-t", "${threads()}")
             .directory(run).redirectErrorStream(true).redirectOutput(File(run, "engine.log"))
             .apply { environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir; environment()["LLAMA_API_KEY"] = secret }
             .start()

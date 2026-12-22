@@ -168,35 +168,28 @@ class A0LiteFilesTest {
         ui.onNodeWithContentDescription("Close").performClick()
     }
 
-    /** "Send now" (James, 2026-12-21: "I like this feature"): the message joins the running turn and stops nothing. */
-    @Test fun sendNowJoinsTheRunningTurn() {
+    /** "Send now" (James, 2026-12-22: "it does not interrupt"): the running turn stops and this message is answered at once. */
+    @Test fun sendNowStopsTheRunningTurn() {
         say("slow please")
         waitFor("the running reply") { count("slow0") > 0 && count("Send now") > 0 }
         send("and look here", photo("small.png", 300, 200), button = "Send now")
-        waitFor("the message waits in sight") { count("Goes in after this step: and look here") > 0 }
-        shot("4-send-now")
-        waitFor("the answer to it") { count("I see no picture.") > 0 }                    // the stub's word for a message with a file line
+        waitFor("the answer to it") { count("I see a picture.") > 0 }
         val messages = stub.bodies.last().second["messages"]!!.jsonArray.map { it.jsonObject }
-        assertEquals("one turn, nothing stopped", listOf("system", "user", "assistant", "user", "user"), messages.map { it.str("role") })
-        assertTrue("the reply was not cut", messages[2].str("content")!!.contains("slow39"))
-        assertTrue("the picture went along", messages[3].toString().contains("image_url"))
-        assertTrue(messages[4].str("content")!!.startsWith("and look here\n\nFiles: uploads/small.png\n\n[user sent this while you work:"))
+        assertEquals("the stopped reply stays, then the message", listOf("system", "user", "assistant", "user"), messages.map { it.str("role") })
+        assertTrue("the reply was cut", messages[2].str("content")!!.let { "slow0" in it && "slow39" !in it })
+        assertTrue("words and picture went as one message", messages[3].toString().let { "image_url" in it && "and look here" in it })
         waitFor("one picture, the user's") { described("Picture small.png. Tap to open it full screen") == 1 }
         waitFor("the user's words") { count("and look here") == 1 }
-        assertEquals("A0 Lite's own note is not shown", 0, count("user sent this while you work"))
-        shot("5-joined")
+        shot("4-send-now")
     }
 
-    @Test fun aMessageSentNowIsNotLostWhenTheTurnIsStopped() {
-        say("slow please")
-        waitFor("the running reply") { count("slow0") > 0 && count("Send now") > 0 }
-        say("list the files", "Send now")
-        waitFor("the message waits in sight") { count("Goes in after this step: list the files") > 0 }
+    @Test fun sendNowEndsACommandThatWaitsForAnAnswer() {
+        say("list the files")
+        waitFor("the question") { count("A0 Lite wants to run this command") > 0 && count("Send now") > 0 }
+        say("slow please", "Send now")
+        waitFor("the new reply") { count("slow0") > 0 }
+        assertEquals("the question is gone", 0, count("A0 Lite wants to run this command"))
         ui.onNodeWithContentDescription("Stop").performClick()
-        waitFor("its own turn") { count("A0 Lite wants to run this command") > 0 }        // the stub's answer to it is a command
-        assertEquals("the reply stopped", 0, count("slow39"))
-        ui.onNodeWithText("Allow").performClick()
-        waitFor("the reply") { count("The tool said") > 0 }
     }
 
     /** S1 on the screen; the three providers are A0LiteSearchTest's. */

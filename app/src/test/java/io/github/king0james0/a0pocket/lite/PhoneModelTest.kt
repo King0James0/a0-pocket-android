@@ -82,10 +82,21 @@ class PhoneModelTest {
         for (e in PhoneModel.LIST) assertTrue(e.name, e.url.startsWith("https://") && Regex("[0-9a-f]{64}").matches(e.sha256) && Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(e.url))
     }
 
+    @Test fun theEngineUsesTheStrongCoresOfAnyPhone() {
+        for ((want, phone) in listOf(4 to List(4) { 228 } + List(4) { 1024 },            // James's phone, as it says itself
+            8 to List(6) { 760 } + List(2) { 1024 }, 8 to List(8) { 1024 },              // made up: two newer kinds, all cores strong
+            6 to List(2) { 250 } + List(5) { 800 } + 1024)) assertEquals("$phone", want, PhoneModel.threads(phone, phone.size))
+        assertEquals("a phone that does not say", 4, PhoneModel.threads(emptyList(), 8))
+        assertEquals(1, PhoneModel.threads(emptyList(), 1))
+    }
+
     @Test fun onlyThePhoneModelGetsAShortMemory() {
         val phone = LiteModel.configure(JsonObject(emptyMap()), LiteModel.Choice(LiteModel.Kind.PHONE, "https://127.0.0.1:5/v1", "M", "k", "c"))
         assertEquals("""{"compact":4915,"limit":7372}""", phone["context"].toString())
         assertEquals("This phone", (phone["providers"]!!.jsonObject["phone"]!!.jsonObject["title"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("a removed model leaves no trace but its address", setOf("providers"), LiteModel.without(phone).keys)
+        val other = JsonObject(mapOf("provider" to kotlinx.serialization.json.JsonPrimitive("mine")))
+        assertEquals("CONTROL: a provider the app did not write stays", other, LiteModel.without(other))
         assertTrue("the next model gets its own again", "context" !in LiteModel.configure(phone, LiteModel.Choice(LiteModel.Kind.CLAUDE, "https://x", "m", "k")))
     }
 }

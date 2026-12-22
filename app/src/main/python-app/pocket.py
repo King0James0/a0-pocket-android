@@ -23,7 +23,7 @@ from pathlib import Path
 
 from core import kernel, paths, ui
 from core.extensions import Call, after, before
-from extensions import agent, chat, paste, steer
+from extensions import agent, chat, llm, paste, tools
 from extensions.tools import Result
 
 SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these never reaches the shell
@@ -110,6 +110,8 @@ async def receive(call: Call) -> None:
         listener = reply
         reply({"event": "hello", "chat": chat.meta.get("id", ""), "missing": missing(), "running": kernel.busy(),
                "asks": pending()})
+        if "A0POCKET_PHONE_MODEL" in os.environ and not kernel.busy():
+            chat.start(warm())
     elif action == "watch":
         watcher = reply
         reply({"event": "busy", "running": kernel.busy(), "stopped": False})
@@ -117,11 +119,9 @@ async def receive(call: Call) -> None:
         _, future = asks.get(message.get("id"), ("", None))
         if future and not future.done():
             future.set_result(message.get("allow") is True)
-    elif action == "now" and kernel.busy():  # it joins the running turn behind its next step, and stops nothing
-        show(message)
-        steer.add(str(message.get("text", "")))
-        emit("joins", text=str(message.get("text", "")))
     elif action in ("send", "now"):
+        if action == "now" and kernel.busy():  # R-B: it stops the running turn; what that turn did stays in the chat
+            kernel.turn.cancel()
         await agent.ready()  # a picture attached while a turn runs would join that turn
         show(message)
         await answer(str(message.get("text", "")))
@@ -153,11 +153,16 @@ async def answer(text: str) -> None:
         ui.fail(e)
 
 
-@on(before, "extensions.steer.send")
-async def follow(call: Call) -> None:
-    """A message that came too late to join its turn gets one of its own; here its error reaches the app too."""
-    await answer(call.args[0])
-    call.result = None
+async def warm() -> None:
+    """X2: the phone model reads the instructions and the chat while the user still types; the engine keeps what it read,
+    so the first reply starts sooner. Nothing of it goes into the chat."""
+    provider, model = llm.current()
+    known = agent.messages or [{"role": "system", "content": agent.system_prompt()}]
+    body = {"model": model, "messages": [*llm.plain(known), {"role": "user", "content": "hello"}], "tools": tools.schemas(), "max_tokens": 1}
+    try:
+        (await asyncio.to_thread(llm.fetch, provider, "/chat/completions", body)).close()
+    except (OSError, RuntimeError):  # the user's own message meets the same fault and says so
+        pass
 
 
 @on(before, "core.ui.write")
@@ -197,8 +202,6 @@ async def gate(call: Call) -> None:
 @on(after, "extensions.agent.turn")
 def ended(call: Call) -> None:
     emit("busy", running=False, stopped=isinstance(call.exception, asyncio.CancelledError))
-    if call.exception and steer.waiting:  # A0 Lite sends these only behind a turn that ended well
-        chat.start(steer.send("\n\n".join(steer.take(steer.waiting))), turn=True)
 
 
 @on(after, "extensions.agent.state")
@@ -280,10 +283,17 @@ PHONE = (
 )
 
 
-# X2: only for the small model that runs on the phone, which else answers without a look (measured, 2026-12-21)
+# X2: only for the small model that runs on the phone, which else answers without a look (measured, 2026-12-21), or runs
+# a command for a greeting (James's phone, 2026-12-22)
 LOOK = (
-    "You cannot see files, the system or the date without the terminal tool. For any question about this machine or its "
-    "files, call the terminal tool first; never guess."
+    "Answer greetings and general questions at once, without a tool. Only for questions about this phone, its files or "
+    "the date: call the terminal tool first, never guess."
+)
+
+# R-F: no provider the app talks to makes pictures for it, and a drawn cat is a poor photo
+PICTURES = (
+    "You have no picture generator. Asked for a photo or a realistic picture, find a real one on the web, save it in the "
+    "work folder and name its source; if you find none, say that you can only draw a simple picture with code."
 )
 
 
@@ -293,6 +303,8 @@ def phone(call: Call) -> None:
     call.result["phone"] = PHONE
     if "A0POCKET_PHONE_MODEL" in os.environ:
         call.result["phone_model"] = LOOK
+    else:
+        call.result["pictures"] = PICTURES
 
 
 @on(after, "extensions.terminal.spawn")

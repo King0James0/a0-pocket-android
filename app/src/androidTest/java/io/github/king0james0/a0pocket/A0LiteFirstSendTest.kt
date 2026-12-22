@@ -50,9 +50,12 @@ class A0LiteFirstSendTest {
 
     /** E1: with no model, the first message of a new chat ended with no reply and no reason (0.3.0, twice of three). */
     @Test fun withNoModelTheFirstMessageSaysWhy() {
-        LiteModel.clear()
         val root = A0Lite.root(app).apply { mkdirs() }
-        for (name in listOf("config.json", ".env")) java.io.File(root, name).delete()
+        java.io.File(root, ".env").delete()
+        // a model was used and then removed: A0 Lite's own file still names it (James's phone, 2026-12-22)
+        java.io.File(root, "config.json").writeText(LiteModel.configure(kotlinx.serialization.json.JsonObject(emptyMap()),
+            LiteModel.Choice(LiteModel.Kind.PHONE, "https://127.0.0.1:9/v1", "Qwen3.5 0.8B", "")).toString())
+        LiteModel.clear()
         ConfigManager.liteMode = true
         ConfigManager.agree(FirstStartText.VERSION)
         InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)

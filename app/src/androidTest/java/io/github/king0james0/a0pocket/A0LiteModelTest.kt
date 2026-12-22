@@ -108,8 +108,7 @@ class A0LiteModelTest {
         assertTrue("nothing reached a model", stub.heads.isEmpty())
 
         LiteModel.clear()
-        File(A0Lite.root(app), "config.json").delete()
-        LiteLink.restart()
+        LiteLink.restart()                                  // config.json still names the removed model
         val (_, none) = turn(null, "hello")
         assertEquals("No model is set. Open Settings, then \"Model for A0 Lite\", and choose one.", errors(none))
     }

@@ -13,11 +13,12 @@ import android.os.ParcelFileDescriptor
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import android.system.Os
-import android.system.OsConstants
 import android.webkit.MimeTypeMap
 import io.github.king0james0.a0pocket.api.PocketApiException
+import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,10 +31,12 @@ import okhttp3.MultipartBody
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 
 /**
@@ -57,6 +60,7 @@ object LiteMedia {
     private const val RATE = 16_000                          // Hz, what the phone's speech service reads
 
     const val NO_SPEECH = "This phone cannot write out voice notes in your language. The recording is sent as a file."
+    const val NO_WORDS = "No words were heard in this voice note. The recording is sent as a file."
 
     /** X2: the phone model reads text only; a picture would end its reply with an error, so it is told in its place. */
     suspend fun given(context: Context, file: File): Given {
@@ -73,7 +77,7 @@ object LiteMedia {
         when {
             type.startsWith("audio/") ->
                 if (gemini && ending in GEMINI_SOUND) Given(listOf(Part(file, file, "audio/$ending")))
-                else Given(emptyList(), written(context, file)?.let { (by, words) -> "(voice note, written out by $by)\n$words".trim() } ?: NO_SPEECH)
+                else Given(emptyList(), written(context, file)?.let { (by, words) -> if (words.isEmpty()) NO_WORDS else "(voice note, written out by $by)\n$words" } ?: NO_SPEECH)
             type.startsWith("video/") ->
                 if (gemini && type in GEMINI_VIDEO) Given(listOf(Part(file, file, type)))
                 else stills(context, file).takeIf { it.isNotEmpty() }?.let { stills ->
@@ -145,22 +149,47 @@ object LiteMedia {
     }
 
     /**
-     * The phone's own speech service on a file: the one on the phone first, then its default one, asked to stay offline.
-     * A service that does not take a file opens the microphone instead: its words are then not the recording's, so an
-     * answer counts only when the service read the file (the place in the open file is shared with it).
+     * The phone's own speech service on a recording: the one on the phone first, then its default one, asked to stay
+     * offline; the second also gets a recording in which the first heard no words. The sound comes through a pipe at
+     * [PACE] times its own speed: from a file the service reads it at once and loses words, often all of them (James's
+     * phone, 2026-12-22). A service that does not take the pipe opens the microphone instead: its words are then not the
+     * recording's, so an answer counts only when something was read from the pipe.
      */
     private suspend fun phone(context: Context, sound: File): String? = withContext(Dispatchers.Main) {
         val services = listOfNotNull(
             { SpeechRecognizer.createOnDeviceSpeechRecognizer(context) }.takeIf { SpeechRecognizer.isOnDeviceRecognitionAvailable(context) },
             { SpeechRecognizer.createSpeechRecognizer(context) }.takeIf { SpeechRecognizer.isRecognitionAvailable(context) })
-        services.firstNotNullOfOrNull { service ->
-            ParcelFileDescriptor.open(sound, ParcelFileDescriptor.MODE_READ_ONLY).use { open ->
-                Os.lseek(open.fileDescriptor, WAV_HEAD.toLong(), OsConstants.SEEK_SET)
-                val words = withTimeoutOrNull(sound.length() / (RATE * 2 / 1000) + 60_000) { listen(service(), open) }
-                words?.takeIf { Os.lseek(open.fileDescriptor, 0, OsConstants.SEEK_CUR) > WAV_HEAD }
+        var heard: String? = null
+        for (service in services) {
+            val (from, to) = ParcelFileDescriptor.createPipe()
+            val given = AtomicLong()
+            val feed = launch(Dispatchers.IO) { runCatching { feed(sound, to, given) } }     // the pipe breaks when the service ends first
+            from.use {
+                val words = withTimeoutOrNull(sound.length() / (RATE * 2 / 1000) + 60_000) { listen(service(), from) }
+                if (words != null && FileInputStream(from.fileDescriptor).available() < given.get()) heard = words
+            }
+            feed.cancel()
+            if (!heard.isNullOrBlank()) break
+        }
+        heard
+    }
+
+    private const val PACE = 4
+
+    /** Writes the sound behind the WAV head into the pipe, a tenth of a second at a time. */
+    private suspend fun feed(sound: File, to: ParcelFileDescriptor, given: AtomicLong) =
+        ParcelFileDescriptor.AutoCloseOutputStream(to).use { out ->
+            sound.inputStream().use { input ->
+                input.skip(WAV_HEAD.toLong())
+                val piece = ByteArray(RATE * 2 / 10)
+                while (true) {
+                    val n = input.read(piece)
+                    if (n < 0) break
+                    out.write(piece, 0, n); given.addAndGet(n.toLong())
+                    delay(100L / PACE)
+                }
             }
         }
-    }
 
     private suspend fun listen(service: SpeechRecognizer, sound: ParcelFileDescriptor): String? = try {
         suspendCancellableCoroutine { done ->
@@ -171,11 +200,14 @@ object LiteMedia {
                 override fun onSegmentResults(segment: Bundle) = add(segment)
                 override fun onEndOfSegmentedSession() = end(words.joinToString(" "))
                 override fun onResults(results: Bundle?) { add(results); end(words.joinToString(" ")) }
-                override fun onError(error: Int) = end(when {
-                    words.isNotEmpty() -> words.joinToString(" ")
-                    error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
-                    else -> null
-                })
+                override fun onError(error: Int) {
+                    LogCollector.w("LiteMedia", "the speech service ended with error $error after ${words.size} parts")
+                    end(when {
+                        words.isNotEmpty() -> words.joinToString(" ")
+                        error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> ""
+                        else -> null
+                    })
+                }
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
