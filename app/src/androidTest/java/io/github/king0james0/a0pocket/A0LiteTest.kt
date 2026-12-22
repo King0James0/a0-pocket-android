@@ -98,6 +98,9 @@ class A0LiteTest {
         val job = launch(start = CoroutineStart.UNDISPATCHED) { LiteLink.events.collect { events += it } }
         val id = LiteBackend.send(null, "slow please", emptyList()).contextId
         withTimeout(60_000) { while (events.none { it.str("event") == "delta" }) delay(50) }
+        LiteBackend.history(id)                                    // 0.19.0 saves the chat a moment later: it must not be "gone"
+        assertEquals("CONTROL: a chat that is not there is", "chat_not_found",
+            (runCatching { LiteBackend.history("no-such-chat") }.exceptionOrNull() as? io.github.king0james0.a0pocket.api.PocketApiException)?.code)
         val began = System.currentTimeMillis()
         LiteBackend.stop(id)
         withTimeout(10_000) { while (events.none { it.str("event") == "busy" && it.bool("running") == false }) delay(50) }

@@ -321,7 +321,8 @@ object LiteBackend : ChatBackend {
 
     override suspend fun history(contextId: String, beforeNo: Int?): PocketHistory = withContext(Dispatchers.IO) {
         val dir = File(A0Lite.chats(app), contextId)
-        if (!File(dir, "meta.json").isFile) throw PocketApiException(404, "chat_not_found", "This chat is no longer on the phone.")
+        // A0 Lite saves a new chat with its first message, a moment after the send that made it: the open chat is never gone
+        if (!File(dir, "meta.json").isFile && LiteLink.chat != contextId) throw PocketApiException(404, "chat_not_found", "This chat is no longer on the phone.")
         val file = File(dir, "messages.jsonl")
         val all = if (file.isFile) A0Lite.messages(file.readLines(), file.lastModified() / 1000.0) else emptyList()
         PocketHistory(true, contextId, all.filter { beforeNo == null || it.no < beforeNo }.takeLast(PAGE), "", 0,
