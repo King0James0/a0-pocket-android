@@ -2,7 +2,16 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
-- **BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 1, commit 91bf3a0 (checked on the rig emulator; the phone check is still to do)** **A picture or a file that the A0 Lite agent makes never reaches the
+- **OPEN (0.3.2, James 2026-12-22)** **A0 Lite cannot make a realistic picture.** It finds a photo on the web or
+  draws one with code. OpenAI lists image generation as unsupported for a ChatGPT plan in another app. Bar: with
+  an API key of a provider that makes pictures, "create a picture of a dog" gives a made picture in the chat; the
+  cost is named before the first use; without such a key the drawing with code stays.
+- **OPEN (not reproduced)** **The first photo into an A0 Lite chat gave an error once on a phone (0.3.1 test build,
+  2026-12-22); the second try worked.** The error's words are not known. Since d7f5f9f the app writes each such
+  sentence into its log (tag `A0Lite`). Bar: the sentence read from a log, then a guard test RED before the fix.
+- **IDEA** **Publish `claude.py` and `gemini.py` as an A0 Lite plugin** in a public repo of its own, for A0 Lite users
+  outside this app. A0 Lite takes no pull requests (its `CONTRIBUTING.md`).
+- **RELEASED 2026-12-22 in v0.3.1 (tag on 971eb55). BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 1, commit 91bf3a0; an SVG drawing shows since 971eb55, found in the phone test** **A picture or a file that the A0 Lite agent makes never reaches the
   screen, and A0 Lite's own picture note shows as a user bubble.** Found by James on his phone after the
   0.3.0 release: "make me a cat picture" with a ChatGPT plan. The model drew `files/work/cat.png` with
   Python, then ran A0 Lite's `image` command on it; that command attaches the text part
@@ -16,7 +25,7 @@ Known gaps, each with the bar that closes it. Newest first.
   `sandbox:` or plain path link into the work folder opens that file; a path outside the work folder is
   refused with a sentence. Checked on the rig emulator with a stub model that makes and links a PNG and a
   text file, and once by James on his phone.
-- **BUILT 2026-12-21 in a0-pocket 0.3.1 Stages 2 and 3, commits f6e62fe and e68a7b3 (checked on the rig emulator; the phone check is still to do)** **An A0 Lite chat cannot take a photo, a video, a voice note, a
+- **RELEASED 2026-12-22 in v0.3.1 (tag on 971eb55). BUILT 2026-12-21 in a0-pocket 0.3.1 Stages 2 and 3, commits f6e62fe and e68a7b3; fixes from the phone test in d7f5f9f** **An A0 Lite chat cannot take a photo, a video, a voice note, a
   picture or a file from the user.** 0.3.0 hides these buttons in A0 Lite chats (R3, 5bbf4cd): they led to
   "A0 Lite on the phone cannot take files yet". James: "agent zero can add photos and files. take a photo,
   record a video and record audio." Bar: the A0 Lite chat has the server chat's "+" menu (Take a photo,
@@ -26,7 +35,7 @@ Known gaps, each with the bar that closes it. Newest first.
   providers the app sends still frames plus the sound as text (the plan picks how). A voice note: speech
   to text on the phone or at the provider (the plan picks; any cost is named before use). Checked on the
   rig emulator for each kind, and by James on his phone.
-- **BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 4, commit e68a7b3 (checked against stand-in providers; a real search is still to do)** **The A0 Lite model cannot search the web.** A0 Lite 0.13.1 has one
+- **RELEASED 2026-12-22 in v0.3.1 (tag on 971eb55). BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 4, commit e68a7b3; a real search worked on a phone. Claude, Gemini and an OpenAI key are checked against stand-in providers only** **The A0 Lite model cannot search the web.** A0 Lite 0.13.1 has one
   tool (the terminal); on the phone the model reaches the web only through Python's standard library.
   OpenAI's Responses API can search the web on the server side when the request turns it on, and nothing
   opens on the phone (James: "I want everything done on the a0-pocket app, no pop-ups"). Bar: with OpenAI
@@ -41,7 +50,7 @@ Known gaps, each with the bar that closes it. Newest first.
   recorded on while the app was minimized, but after Stop it was not placed in the chat.** Not seen on the
   rig emulator (VoiceServiceTest OK in every run). Bar: reproduced on a phone with the logcat lines of
   `VoiceService`, then a guard test RED before the fix.
-- **BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 1, commit db8d692 (10 runs in a row green)** **PythonSelfTest fails on its network line only:** `https` to
+- **RELEASED 2026-12-22 in v0.3.1 (tag on 971eb55). BUILT 2026-12-21 in a0-pocket 0.3.1 Stage 1, commit db8d692 (10 runs in a row green)** **PythonSelfTest fails on its network line only:** `https` to
   `expired.badssl.com` is refused by that site, so the "a bad certificate is refused" check cannot tell a
   refusal by the site from a refusal by Python's certificate check. Bar: the check uses a local TLS server
   with an expired throwaway certificate, so it needs no outside site.
