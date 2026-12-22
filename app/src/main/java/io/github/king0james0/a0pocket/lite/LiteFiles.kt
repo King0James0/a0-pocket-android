@@ -37,12 +37,20 @@ object LiteFiles {
     /** M2: the last line of a message with files, which tells the agent where they are; the chat shows the files instead. */
     private val LINE = Regex("(?:^|\n\n)Files: ($UPLOADS/[^\n]+)$")
 
-    fun message(text: String, names: List<String>) =
-        if (names.isEmpty()) text else listOf(text, "Files: ${names.joinToString(", ")}").filter { it.isNotEmpty() }.joinToString("\n\n")
+    /** F1: the start of a document's text, which stands between the user's words and [LINE] and is for the model only. */
+    private val DOCUMENT = Regex("(?:^|\n\n)<document file=\"$UPLOADS/")
+
+    /** [documents]: each document's file, by its name in [names], and what the model gets of it. */
+    fun message(text: String, names: List<String>, documents: List<Pair<String, String>> = emptyList()) =
+        if (names.isEmpty()) text
+        else (listOf(text) + documents.map { (name, words) -> "<document file=\"$name\">\n$words\n</document>" } + "Files: ${names.joinToString(", ")}")
+            .filter { it.isNotEmpty() }.joinToString("\n\n")
 
     /** The user's own words and the files of a message that [message] made. */
-    fun split(message: String): Pair<String, List<String>> =
-        LINE.find(message)?.let { message.substring(0, it.range.first) to it.groupValues[1].split(", ") } ?: (message to emptyList())
+    fun split(message: String): Pair<String, List<String>> = LINE.find(message)?.let { files ->
+        val own = message.substring(0, files.range.first)
+        own.substring(0, DOCUMENT.find(own)?.range?.first ?: own.length) to files.groupValues[1].split(", ")
+    } ?: (message to emptyList())
 
     /**
      * M2: a file the user gives A0 Lite, copied into the work folder's `uploads`; the answer is its path from the work

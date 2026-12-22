@@ -192,6 +192,25 @@ class A0LiteFilesTest {
         ui.onNodeWithContentDescription("Stop").performClick()
     }
 
+    /** F1: the model gets the PDF's text; the user's bubble shows the user's words and the file, also when the chat is read again. */
+    @Test fun aPdfsTextReachesTheModelAndNotTheBubble() {
+        val pdf = given("letter.pdf") { f ->
+            val doc = android.graphics.pdf.PdfDocument()
+            val page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(595, 842, 1).create())
+            page.canvas.drawText("MARMALADE 7341", 40f, 60f, android.graphics.Paint())
+            doc.finishPage(page); f.outputStream().use(doc::writeTo); doc.close()
+        }
+        send("what does it say?", pdf)
+        waitFor("the reply") { count("I see no picture.") > 0 }                            // the stub's words for a file with no picture
+        val asked = stub.bodies.last().second["messages"]!!.jsonArray.last { it.jsonObject.str("role") == "user" }.jsonObject["content"].toString()
+        assertTrue(asked, "what does it say?" in asked && "[page 1]" in asked && "MARMALADE 7341" in asked)
+        shot("8-pdf")
+        assertEquals("the file's row", 1, count("letter.pdf"))
+        assertEquals("the document's text is not in the chat", 0, count("MARMALADE") + count("<document"))
+        val read = A0Lite.messages(File(File(A0Lite.chats(app), chat!!), "messages.jsonl").readLines()).first { it.role == "user" }
+        assertEquals("what does it say?" to listOf("uploads/letter.pdf"), read.content to read.attachments)
+    }
+
     /** S1 on the screen; the three providers are A0LiteSearchTest's. */
     @Test fun aSearchedReplyShowsItsSourcesAsLinks() {
         LiteModel.save(LiteModel.Choice(LiteModel.Kind.OPENAI, stub.url, "stub-1", StubModel.PLANTED))

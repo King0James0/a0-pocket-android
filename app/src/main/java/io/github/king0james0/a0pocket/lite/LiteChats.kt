@@ -375,8 +375,9 @@ object LiteBackend : ChatBackend {
     private suspend fun say(contextId: String?, text: String, attachments: List<String>, now: Boolean) = withContext(Dispatchers.IO) {
         val given = attachments.map { LiteMedia.given(app, File(A0Lite.work(app), it)) }
         val words = (listOf(text) + given.mapNotNull { it.words }).filter { it.isNotEmpty() }.joinToString("\n\n")
+        val documents = attachments.zip(given).mapNotNull { (name, g) -> g.document?.let { name to it } }
         val id = LiteLink.open(contextId)
-        LiteLink.send(LiteFiles.message(words, attachments), given.flatMap { it.parts }, now)
+        LiteLink.send(LiteFiles.message(words, attachments, documents), given.flatMap { it.parts }, now)
         PocketSent(true, id, "", created = contextId == null)
     }
 

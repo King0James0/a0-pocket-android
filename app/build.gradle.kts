@@ -136,6 +136,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    sourceSets["androidTest"].assets.srcDir("src/test/resources/docs")      // the real Office files, read by both test kinds
+
     buildFeatures {
         compose = true
         buildConfig = true

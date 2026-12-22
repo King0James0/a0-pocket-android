@@ -48,8 +48,12 @@ object LiteMedia {
     /** One part for the model: the user's [file], the bytes to send ([data], a copy in the cache when it is another file), their [type]. */
     data class Part(val file: File, val data: File, val type: String)
 
-    /** The parts, and the words that join the user's message. */
-    data class Given(val parts: List<Part>, val words: String? = null)
+    /** The parts, the words that join the user's message, and a document's text, which only the model gets. */
+    data class Given(val parts: List<Part>, val words: String? = null, val document: String? = null)
+
+    /** F1: characters of a document that go with the message; the phone model's window holds 8,192 tokens in all. */
+    private const val DOCUMENT = 30_000
+    private const val DOCUMENT_PHONE = 6_000
 
     /** The whole request to Gemini may be 20 MB, and a file grows by a third on its way (base64). */
     private const val GEMINI_BYTES = 14_000_000L
@@ -85,10 +89,37 @@ object LiteMedia {
                     Given(stills.map { Part(file, it, "image/jpeg") },
                         if (words.isEmpty()) "(video: ${stills.size} pictures from it)" else "(video: ${stills.size} pictures from it, and its sound as text)\n$words")
                 } ?: Given(emptyList())
+            LiteDocs.knows(file) -> try {
+                document(context, file)
+            } catch (e: LiteDocs.Unreadable) {
+                LogCollector.w("LiteMedia", "a .$ending file was not read: ${e.message} (${e.cause?.javaClass?.simpleName})")
+                Given(emptyList(), e.message)
+            }
             else -> LiteFiles.forModel(context, file)?.let {
                 Given(listOf(Part(file, it, MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension.lowercase())!!)))
             } ?: Given(emptyList())
         }
+    }
+
+    /**
+     * F1, F2: a short document's text goes with the message; of a longer one its first part, and the path of a text file
+     * with all of it, in `text` beside the document. A PDF with no text (a scan) goes as pictures of its first pages.
+     */
+    private fun document(context: Context, file: File): Given {
+        val doc = LiteDocs.read(file)
+        val phone = LiteModel.saved.value?.kind == LiteModel.Kind.PHONE
+        if (doc.text.isEmpty()) {
+            if (file.extension.lowercase() != "pdf") return Given(emptyList(), document = "(${doc.size}, no text)")
+            if (phone) throw LiteDocs.Unreadable(LiteDocs.SCANNED_UNSEEN)
+            val pages = LiteDocs.pages(file, File(context.cacheDir, "pictures").apply { mkdirs() })
+            return Given(pages.map { Part(file, it, "image/jpeg") }, document = "(${doc.size}, no text: pictures of the first ${pages.size})")
+        }
+        val all = File(File(file.parentFile, "text").apply { mkdirs() }, "${file.name}.txt")
+        all.writeText(doc.text)
+        val most = if (phone) DOCUMENT_PHONE else DOCUMENT
+        if (doc.text.length <= most) return Given(emptyList(), document = "(${doc.size})\n${doc.text}")
+        return Given(emptyList(), document = "(${doc.size}; this is the first part, ${doc.text.length} characters${if (doc.cut) " and the end left out" else ""} " +
+            "are in ${all.toRelativeString(A0Lite.work(context))})\n${doc.text.take(most)}")
     }
 
     /** At most 10 pictures of a video, one every 2 s or, for a longer one, spread over it. */
