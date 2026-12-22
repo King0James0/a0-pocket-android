@@ -5,8 +5,9 @@
 1. The JVM unit tests: `gradlew --no-daemon testDebugUnitTest --rerun` (`--rerun` so an up-to-date task cannot
    hand back an old result; `--no-daemon` so no Gradle daemon is left running). FAILS CLOSED when the test
    reports name 0 tests: a suite that ran nothing proves nothing.
-2. The sweep's planted control (tools/smoke_opsec_sweep.py).
-3. The opsec sweep over the tracked and untracked-not-ignored files (tools/opsec_sweep.py; it needs
+2. The web page reader's tests (tools/test_web.py).
+3. The sweep's planted control (tools/smoke_opsec_sweep.py).
+4. The opsec sweep over the tracked and untracked-not-ignored files (tools/opsec_sweep.py; it needs
    A0POCKET_SWEEP_TERMS, or exits 2).
 Needs a JDK and the Android SDK (local.properties `sdk.dir`, git-ignored). No emulator.
 Exit 0 only when every part passes."""
@@ -43,7 +44,7 @@ def main():
     parts = []
     ok, detail = unit_tests()
     parts.append(("unit tests", ok, detail))
-    for script in ("smoke_opsec_sweep.py", "opsec_sweep.py"):
+    for script in ("test_web.py", "smoke_opsec_sweep.py", "opsec_sweep.py"):
         rc = subprocess.run([sys.executable, os.path.join(TOOLS, script)], cwd=ROOT, timeout=600).returncode
         parts.append((script, rc == 0, f"exit {rc}"))
     failed = [p for p in parts if not p[1]]

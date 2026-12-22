@@ -42,8 +42,8 @@ object A0Lite {
     /** Debug builds only: a test's throwaway certificate authority, trusted by Python next to Android's own. */
     const val TEST_CA = "a0lite-test-ca.pem"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
-    /** The bridge; OpenAI's Responses API (P-1 = A); web search at OpenAI, Anthropic and Google (S1-S3). */
-    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py")
+    /** The bridge; OpenAI's Responses API (P-1 = A); web search at OpenAI, Anthropic and Google (S1-S3); web pages (0.3.2). */
+    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py")
 
     fun home(context: Context) = File(context.filesDir, "a0lite")       // A0LITE_HOME: chats, config, the session socket
     fun work(context: Context) = File(context.filesDir, "work")         // the folder the agent works in
@@ -163,6 +163,7 @@ class A0LiteService : Service() {
     private var started = false
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var watch: OutputStream? = null
+    private val work by lazy { LiteWork(this) { tell("$it\n") } }    // W0: what a Python tool asks Android to do
     private var working = false                                      // main thread from here down
     private var shown = false
     private var since = 0L
@@ -200,7 +201,8 @@ class A0LiteService : Service() {
             if (file != null && runCatching { s.connect(LocalSocketAddress(file.path, LocalSocketAddress.Namespace.FILESYSTEM)) }.isSuccess) {
                 runCatching {
                     s.use {
-                        watch = s.outputStream.apply { write(WATCH.toByteArray()); flush() }
+                        watch = s.outputStream
+                        tell(WATCH)
                         s.inputStream.bufferedReader().lineSequence().forEach { line ->
                             val e = Json.parseToJsonElement(line).jsonObject
                             main.post { on(e) }
@@ -213,6 +215,11 @@ class A0LiteService : Service() {
             Thread.sleep(200)
         }
         LogCollector.w("A0Lite", "the service found no session to follow")
+    }
+
+    /** One line to pocket.py; two threads may answer at once. */
+    @Synchronized private fun tell(line: String) {
+        runCatching { watch?.apply { write(line.toByteArray()); flush() } }
     }
 
     private fun on(e: JsonObject) {
@@ -232,6 +239,8 @@ class A0LiteService : Service() {
                 }
                 return
             }
+            "work" -> return work.start(e)
+            "unwork" -> return work.stop(e)
             "state" -> if (text.isNotBlank()) doing = text else return
             "tool" -> doing = RUNNING
             "ask" -> doing = "A command waits for your answer. Open the app to allow or deny it."
@@ -243,7 +252,7 @@ class A0LiteService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            thread { runCatching { watch?.apply { write(STOP.toByteArray()); flush() } } }
+            thread { tell(STOP) }
             return START_NOT_STICKY
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(

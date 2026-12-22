@@ -1,5 +1,5 @@
-"""A0 Pocket's bridge: the ONE file between A0 Lite and the Android app (responses.py beside it only adds OpenAI's
-Responses API as a way to talk to a model). A0 Lite's own files stay as released.
+"""A0 Pocket's bridge: the ONE file between A0 Lite and the Android app (the files beside it add ways to talk to a model,
+and browse.py the web tools). A0 Lite's own files stay as released.
 
 The app copies it to A0 Lite's personal config root (`config/.a0lite/extensions/`), so A0 Lite loads it as an
 extension. It keeps A0 Lite's session folder in the app's own folder (an app has no /tmp), gives the terminal tool
@@ -23,7 +23,7 @@ from pathlib import Path
 
 from core import kernel, paths, ui
 from core.extensions import Call, after, before
-from extensions import agent, chat, llm, paste, tools
+from extensions import agent, chat, llm, paste, tools, web
 from extensions.tools import Result
 
 SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these never reaches the shell
@@ -44,6 +44,8 @@ listener = None  # how to answer the app's open connection
 watcher = None  # how to answer the app's service in this process (A0LiteService), which only follows the turns
 mode = "ask"  # until the app says another
 asks: dict[int, tuple[str, asyncio.Future]] = {}  # the commands that wait for the user's answer
+work: dict[int, asyncio.Future] = {}  # W0: what the app's service does for a tool
+FREE = {}  # tool -> whether a call with these arguments runs without a question in "ask" (browse.py adds its own)
 numbers = itertools.count(1)
 
 
@@ -70,6 +72,30 @@ def emit(event: str, **data) -> None:
     for reply in (listener, watcher):
         if reply:
             reply({"event": event, **data})
+
+
+async def android(kind: str, seconds: float, **data) -> dict:
+    """W0: Android does what Python cannot (LiteWork.kt) and answers with `text`, or with the sentence why not. Stop and
+    the time limit end it there too."""
+    if not watcher:
+        raise web.Refused("Android is not ready yet. Try again.")
+    n = next(numbers)
+    work[n] = future = asyncio.get_running_loop().create_future()
+    watcher({"event": "work", "id": n, "kind": kind, **data})
+    try:
+        done = await asyncio.wait_for(future, seconds)
+    except TimeoutError:
+        raise web.Refused("This took too long.") from None
+    finally:
+        del work[n]
+        if future.cancelled():
+            watcher({"event": "unwork", "id": n})
+    if "error" in done:
+        raise web.Refused(done["error"])
+    file = Path(done.pop("file"))  # a page may be larger than one message of the session socket
+    done["text"] = file.read_text(encoding="utf-8")
+    file.unlink()
+    return done
 
 
 def pending() -> list[dict]:
@@ -115,6 +141,10 @@ async def receive(call: Call) -> None:
     elif action == "watch":
         watcher = reply
         reply({"event": "busy", "running": kernel.busy(), "stopped": False})
+    elif action == "worked":
+        future = work.get(message.get("id"))
+        if future and not future.done():
+            future.set_result(message)
     elif action == "answer":
         _, future = asks.get(message.get("id"), ("", None))
         if future and not future.done():
@@ -179,14 +209,17 @@ def began(call: Call) -> None:
 
 @on(before, "extensions.tools.invoke")
 async def gate(call: Call) -> None:
-    """Every tool runs through `invoke`: in "ask" it waits for the user's Allow or Deny, in "plan" it never runs."""
+    """Every tool runs through `invoke`: in "ask" it waits for the user's Allow or Deny, in "plan" it never runs. Q1 = A:
+    a page that the user or a search named needs no answer (FREE)."""
     if mode == "free":
         return
     if mode == "plan":
         call.result = Result(PLANNED, False)
         return
     tool, arguments = call.args
-    command = str(arguments.get("command") or arguments.get("input") or f"{tool.name} {arguments}")
+    if tool.name in FREE and FREE[tool.name](arguments):
+        return
+    command = str(arguments.get("command") or arguments.get("input") or f"{tool.name} {arguments.get('url') or arguments}")
     n = next(numbers)
     asks[n] = (command, future := asyncio.get_running_loop().create_future())
     emit("ask", id=n, command=command)
@@ -278,8 +311,8 @@ urllib.request.install_opener(urllib.request.build_opener(Https()))
 
 PHONE = (
     "This runs on an Android phone. Its shell is Android's small one: no curl, wget, git, package installer or "
-    "compiler. python3 is the app's own Python 3.14 with the standard library only (no pip): use it for web requests "
-    "(urllib.request), JSON, maths and files."
+    "compiler. python3 is the app's own Python 3.14 with the standard library only (no pip): use it for JSON, maths, files "
+    "and downloads (urllib.request). To read a web page, use the tool read_page; to find one, search the web."
 )
 
 

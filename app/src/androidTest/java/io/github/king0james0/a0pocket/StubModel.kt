@@ -38,6 +38,7 @@ import kotlin.concurrent.thread
  * - with "draw a cat": one terminal call that draws `cat.png`, writes `notes.txt`, shows itself the picture with A0
  *   Lite's `image` and makes a link that leads out of the work folder ([CAT]); then a reply that names all of them
  *   ([CAT_REPLY]); a picture of the user's: "I see a picture.";
+ * - `call <tool> {arguments}`: that tool with those arguments; with "in short" the reply after it is only "Done.";
  * - any other user message: one terminal call, `ls` plus a check that the key is not in the shell;
  * - after a tool result: "The tool said: " and the start of what it printed.
  */
@@ -106,7 +107,7 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
         })
         val asked = Json.parseToJsonElement(String(body)).jsonObject
         bodies += path to asked
-        noSearch?.let { said -> if (listOf("\"web_search\"", "googleSearch").any { it in String(body) }) return send(out, "400 Bad Request", "application/json", """{"error":$said}""") }
+        noSearch?.let { said -> if (Regex("\"type\": ?\"web_search|googleSearch").containsMatchIn(String(body))) return send(out, "400 Bad Request", "application/json", """{"error":$said}""") }
         if ("btc price" in String(body)) when {                              // S1-S3
             path.endsWith("/responses") -> return stream(out, SEARCH_OPENAI)
             ":streamGenerateContent" in path -> return stream(out, if (noSearch == null) SEARCH_GEMINI else GEMINI)
@@ -141,10 +142,15 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
                 putJsonArray("choices") { addJsonObject { putJsonObject("delta") { putJsonArray("tool_calls") { addJsonObject {
                     put("index", 0); put("id", "call_${requests.size}"); put("type", "function")
                     val command = if ("python" in text) python() else if ("draw a cat" in text) CAT else COMMAND
-                    putJsonObject("function") { put("name", "terminal"); put("arguments", buildJsonObject { put("command", command) }.toString()) }
+                    val call = Regex("^call (\\w+) (\\{.*\\})").find(text)?.destructured
+                    putJsonObject("function") {
+                        put("name", call?.component1() ?: "terminal")
+                        put("arguments", call?.component2() ?: buildJsonObject { put("command", command) }.toString())
+                    }
                 } } } } }
             })
-            else -> listOf("The tool ", "said: ", text.take(200).replace("\n", " | ")).forEach(::piece)
+            role == "tool" && "in short" in messages.last { it.jsonObject["role"] == JsonPrimitive("user") }.toString() -> piece("Done.")
+            else -> listOf("The tool ","said: ", text.take(200).replace("\n", " | ")).forEach(::piece)
         }
         val user = messages.last { (it.jsonObject["role"] as JsonPrimitive).content == "user" }.jsonObject["content"].toString()
         if ("nousage" !in user)                        // L9: a provider that sends no token numbers
