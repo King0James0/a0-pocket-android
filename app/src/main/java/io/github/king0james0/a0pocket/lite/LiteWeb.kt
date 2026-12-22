@@ -29,7 +29,7 @@ import kotlin.concurrent.thread
 
 /**
  * R2 (0.3.2): a page as Android's own web view builds it, on no screen: for a page whose text a script writes, and for the
- * search sites. It keeps its own name, no cookies and no files, and reaches the open internet only ([OpenOnly]).
+ * search sites. It keeps its own name, starts each page with no cookies, opens no files, and reaches the open internet only ([OpenOnly]).
  */
 object LiteWeb {
     class Page(val url: String, val html: String)
@@ -66,7 +66,8 @@ object LiteWeb {
     @SuppressLint("SetJavaScriptEnabled")
     fun load(context: Context, url: String, done: (Page?) -> Unit): () -> Unit {
         ready()
-        CookieManager.getInstance().setAcceptCookie(false)
+        // a page's cookies live as long as the page: Yahoo opens its results only to a browser that keeps one (2026-12-22)
+        CookieManager.getInstance().apply { removeAllCookies(null); setAcceptCookie(true) }
         val web = WebView(context)
         var over = false
         fun end(page: Page?) {
@@ -75,6 +76,7 @@ object LiteWeb {
             web.stopLoading()
             web.clearCache(true)
             web.destroy()
+            CookieManager.getInstance().removeAllCookies(null)
             WebStorage.getInstance().deleteAllData()
             done(page)
         }
@@ -154,8 +156,9 @@ object LiteWeb {
             }
             return open(InetAddress.getByAddress(ByteArray(4) { inner[it].toByte() }))
         }
-        return !(b[0] == 0 || b[0] >= 240 || b[0] == 100 && b[1] in 64..127 || b[0] == 198 && b[1] in 18..19 || b[0] == 198 && b[1] == 51 && b[2] == 100 ||
-            b[0] == 192 && b[1] == 0 && b[2] in listOf(0, 2) || b[0] == 203 && b[1] == 0 && b[2] == 113)
+        // open: 198.18.*, 198.19.* and 192.0.0.*, which a VPN app or a network filter may answer for any name, to send it on itself
+        return !(b[0] == 0 || b[0] >= 240 || b[0] == 100 && b[1] in 64..127 || b[0] == 198 && b[1] == 51 && b[2] == 100 ||
+            b[0] == 192 && b[1] == 0 && b[2] == 2 || b[0] == 203 && b[1] == 0 && b[2] == 113)
     }
 }
 

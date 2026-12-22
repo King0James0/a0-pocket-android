@@ -51,7 +51,7 @@ class Addresses(unittest.TestCase):
                 with self.assertRaises(web.Refused, msg=host) as why:
                     web.public(host, 443)
                 self.assertEqual(web.OWN, str(why.exception))
-            for good in ("good.example", "64:ff9b::5db8:d70e", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"):
+            for good in ("good.example", "198.18" + ".8.39", "192.0" + ".0.88","64:ff9b::5db8:d70e", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"):
                 self.assertTrue(web.public(good, 443), f"CONTROL {good}")
 
     def test_the_checked_address_is_the_one_that_is_used(self):
@@ -212,6 +212,18 @@ class Searches(unittest.TestCase):
             {"title": "Old boats", "url": "https://boats.example/x", "text": "xSep 16, 2025 · Boats are fun."},
             {"title": "Deep", "url": "https://deep.example/é?a=1", "text": ""},
         ], web.rows("Bing", self.BING))
+
+    YAHOO = """<ol><section class="dd fst algo s-algo algo-sr Sr"><div class="compTitle"><h3 class="title"><a class="s-title" href="https://boats.example/x"
+        aria-label="Old boats"><span class="title-url"><span>Boats</span>https://boats.example<span> › x</span></span>Old <b>boats</b></a></h3>
+        <div><a class="thmb algo-favicon" href="https://boats.example/x"></a></div></div><div class="compText"><p>Boats are <b>fun</b>.</p></div></section>
+        <section class="dd algo s-algo algo-sr"><h3 class="title"><a aria-label="Deep" href="https://r.search.yahoo.com/_ylt=A;_ylu=B/RV=2/RE=1/RO=10/RU=https%3a%2f%2fdeep.example%2fa%3fb%3d1/RK=2/RS=c-">Deep</a></h3></section>
+        <section class="dd algo algo-sr"><h3><a aria-label="Shop" href="https://r.search.yahoo.com/cbclk/x">An ad</a></h3></section></ol>"""
+
+    def test_yahoo(self):
+        self.assertEqual([
+            {"title": "Old boats", "url": "https://boats.example/x", "text": "Boats are fun."},
+            {"title": "Deep", "url": "https://deep.example/a?b=1", "text": ""},
+        ], web.rows("Yahoo", self.YAHOO))
 
     def test_a_page_with_no_rows(self):
         for site in web.SEARCH:

@@ -31,6 +31,8 @@ DOCUMENTS = {
     "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
 }
 NAT64 = ipaddress.ip_network("64:ff9b::/96")  # how a mobile network without IPv4 names an IPv4 address
+# What a VPN app or a network filter may answer for any name of the internet, to send it on itself; no home network uses them
+STAND_IN = ipaddress.ip_network((0xC6120000, 15)), ipaddress.ip_network((0xC0000000, 24))  # 198.18.*, 198.19.* and 192.0.0.*
 CHECK = re.compile(r"captcha|unusual traffic|not a robot|verify (that )?you are|checking your browser|bots use", re.IGNORECASE)
 SPACE, LINE ="\ue000", "\ue001"  # a space and a line end of code (<pre>), which `tidy` must leave alone
 PICTURES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/svg+xml": ".svg"}
@@ -66,6 +68,8 @@ def public(host: str, port: int) -> list[str]:
         inner = getattr(address, "ipv4_mapped", None) or getattr(address, "sixtofour", None) or address
         if address in NAT64:
             inner = ipaddress.ip_address(int(address) & 0xFFFFFFFF)
+        if any(address in network for network in STAND_IN):
+            continue
         if not address.is_global and inner is address or not inner.is_global or inner.is_multicast:
             raise Refused(OWN)
     return found
@@ -286,7 +290,8 @@ def content(kind: str, name: str, text: str, note: str = "") -> str:
 SEARCH = {  # site -> (address before the words, class of a row, class of its short text)
     "DuckDuckGo": ("https://html.duckduckgo.com/html/?q=", "result", "result__snippet"),
     "Bing": ("https://www.bing.com/search?q=", "b_algo", "b_caption"),
-}
+    "Yahoo": ("https://search.yahoo.com/search?p=", "algo-sr", "compText"),
+}  # not Brave: its page gives no result's address, and 10 of 38 made from what it shows did not exist (2026-12-22)
 ADS = {"result--ad", "b_ad"}
 ROWS = 8
 
@@ -301,6 +306,8 @@ def real(address: str, base: str) -> str:
         elif parts.path.startswith("/ck/a") and asked.get("u", [""])[0].startswith("a1"):
             code = asked["u"][0][2:]
             parts = urllib.parse.urlsplit(base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)).decode())
+        elif jump := re.search(r"/RU=([^/]+)/", parts.path):
+            parts = urllib.parse.urlsplit(urllib.parse.unquote(jump[1]))
         own = ".".join((urllib.parse.urlsplit(base).hostname or "").split(".")[-2:])
         host = parts.hostname or ""
         return "" if parts.scheme not in ("http", "https") or not host or host == own or host.endswith("." + own) else parts.geturl()
@@ -329,10 +336,12 @@ class Rows(html.parser.HTMLParser):
         self.depth += tag == self.tag
         if tag == "a" and not self.rows[-1]["url"]:
             self.rows[-1]["url"] = real(a.get("href") or "", self.base)
-        if self.into:
+        if self.into == "title" and tag == "a" and a.get("aria-label"):  # Yahoo: its words begin with the site's name and address
+            self.rows[-1]["title"], self.into = a["aria-label"], ""
+        elif self.into:
             self.level += tag == self.inner
-        elif tag == "h2" or self.short in names:
-            self.into, self.inner, self.level = "title" if tag == "h2" else "text", tag, 1
+        elif tag in ("h2", "h3") and not self.rows[-1]["title"] or self.short in names:
+            self.into, self.inner, self.level = "text" if self.short in names else "title", tag, 1
 
     def handle_endtag(self, tag):
         if self.into and tag == self.inner:
