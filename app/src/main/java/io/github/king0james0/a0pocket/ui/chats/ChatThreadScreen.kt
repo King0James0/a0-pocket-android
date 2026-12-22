@@ -90,7 +90,7 @@ fun dayLabel(d: LocalDate, today: LocalDate): String = when (d) {
 /** A chat on the new contract (A5). [contextId] is null for a New chat that has no server chat yet (B22). */
 @Composable
 fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCreated: (String) -> Unit,
-                     onDeleted: () -> Unit = {}) {
+                     onModel: () -> Unit, onDeleted: () -> Unit = {}) {
     val c = LocalPocket.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(contextId) { LiteLink.warm(contextId) }
@@ -115,7 +115,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                 Composer(contextId = null, running = false, paused = false, uploading = uploads[""], onSend = { text, files, context ->
                     pending = text.ifEmpty { files.joinToString { it.name } }
                     ChatsHub.sendOnce("") { ChatsHub.firstSend(context, text, files) }?.let { onCreated(it); true } ?: false.also { pending = null }
-                }, onSteer = null, middle = { if (ConfigManager.liteMode) LiteButton(null, it) })
+                }, onSteer = null, middle = { if (ConfigManager.liteMode) LiteButton(null, it, onModel) })
             }
         }
         return
@@ -191,7 +191,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
             if (ConfigManager.liteMode) LitePanel(contextId, view.running)
             val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
             Composer(contextId = contextId, running = view.running, paused = view.paused, uploading = uploads[contextId],
-                middle = { if (ConfigManager.liteMode) LiteButton(contextId, it) },
+                middle = { if (ConfigManager.liteMode) LiteButton(contextId, it, onModel) },
                 onSend = { text, files, context ->
                     ChatsHub.sendOnce(contextId) {
                         runCatching { ChatsHub.upload(context, contextId, files) }

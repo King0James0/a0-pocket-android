@@ -95,10 +95,12 @@ object LiteModelText {
 @Composable
 fun LiteModelScreen(onBack: () -> Unit) {
     val saved by LiteModel.saved.collectAsStateWithLifecycle()
+    val all by LiteModel.kept.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    fun kept(kind: Kind) = all.find { it.kind == kind }                          // U3: each kind keeps its own choice
     var kind by remember { mutableStateOf(saved?.kind ?: Kind.CLAUDE) }
-    var address by remember { mutableStateOf(saved?.takeIf { it.kind == Kind.OWN }?.url.orEmpty()) }
+    var address by remember { mutableStateOf(kept(Kind.OWN)?.url.orEmpty()) }
     var key by remember { mutableStateOf("") }
     var model by remember { mutableStateOf(saved?.model.orEmpty()) }
     var found by remember { mutableStateOf(emptyList<String>()) }
@@ -106,10 +108,10 @@ fun LiteModelScreen(onBack: () -> Unit) {
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }     // PASS or not, and the sentence
     var passed by remember { mutableStateOf<Triple<Kind, String, String>?>(null) } // what the last PASS tested
     var testing by remember { mutableStateOf(false) }
-    var cert by remember { mutableStateOf(saved?.takeIf { it.kind == Kind.OWN }?.cert.orEmpty()) }   // X1: the trusted one
+    var cert by remember { mutableStateOf(kept(Kind.OWN)?.cert.orEmpty()) }   // X1: the trusted one
     var offered by remember { mutableStateOf<String?>(null) }                                        // the one that waits for the user's word
 
-    val keptKey = saved?.takeIf { it.kind == kind }?.key
+    val keptKey = kept(kind)?.key
     val keyboard = LocalSoftwareKeyboardController.current       // closed by Test and Save: it hid their result line
     fun keyInUse() = key.trim().ifEmpty { keptKey.orEmpty() }
 
@@ -123,11 +125,7 @@ fun LiteModelScreen(onBack: () -> Unit) {
         testing = true
         result = null; offered = null
         scope.launch {
-            runCatching {
-                val token = if (k0 != Kind.CHATGPT) k else withContext(Dispatchers.IO) { ChatGpt.access() }
-                    ?: throw ChatGpt.Refused("Continue with ChatGPT first.")
-                LiteModel.models(k0, url, token, pin)
-            }.onSuccess { list ->
+            runCatching { LiteModel.offered(LiteModel.Choice(k0, url, "", k, pin)) }.onSuccess { list ->
                 found = list
                 if (model.isBlank() && list.size == 1) model = list[0]
                 val m = model.trim()
@@ -176,7 +174,7 @@ fun LiteModelScreen(onBack: () -> Unit) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Kind.entries.filter { it != Kind.PHONE || PhoneModel.available(context) }.forEach { k ->
                         FilterChip(selected = kind == k, label = { Text(k.label, maxLines = 1, softWrap = false) },
-                            onClick = { if (k != kind) { kind = k; found = emptyList(); result = null; offered = null; passed = null; model = saved?.takeIf { it.kind == k }?.model.orEmpty() } })
+                            onClick = { if (k != kind) { kind = k; found = emptyList(); result = null; offered = null; passed = null; model = kept(k)?.model.orEmpty() } })
                     }
                 }
                 Text(LiteModelText.hint(kind), color = A0PocketColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
@@ -190,7 +188,7 @@ fun LiteModelScreen(onBack: () -> Unit) {
                         Text(LiteModel.HTTP_REFUSED, color = A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                 }
                 if (kind == Kind.PHONE) PhoneModels(inUse = saved?.takeIf { it.kind == Kind.PHONE }?.model) { e ->
-                    if (e == null) LiteModel.clear() else LiteModel.save(LiteModel.Choice(Kind.PHONE, "", e.name, ""))
+                    if (e == null) LiteModel.remove(Kind.PHONE) else LiteModel.save(LiteModel.Choice(Kind.PHONE, "", e.name, ""))
                     result = true to if (e == null) "The model is deleted. A0 Lite has no model now." else "Saved. A0 Lite uses ${e.name} on this phone."
                     scope.launch { runCatching { LiteLink.restart() } }
                 }
@@ -226,12 +224,14 @@ fun LiteModelScreen(onBack: () -> Unit) {
                     PocketButton(text = "Trust this certificate", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         onClick = { cert = c; test() })
                 }
-                val plan = saved?.kind == Kind.CHATGPT                      // L6: a plan has no key; Sign out ends the sign-in
-                if (saved != null && saved?.kind != Kind.PHONE) PocketButton(text = if (plan) "Stop using the plan" else "Remove key", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
-                    LiteModel.clear()
+                val plan = kind == Kind.CHATGPT                             // L6: a plan has no key; Sign out ends the sign-in
+                if (kept(kind) != null && kind != Kind.PHONE) PocketButton(text = if (plan) "Stop using the plan" else "Remove key", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+                    val used = saved?.kind == kind
+                    LiteModel.remove(kind)
                     key = ""; passed = null
-                    result = true to if (plan) "A0 Lite no longer uses your ChatGPT plan. It has no model now." else "The key is removed. A0 Lite has no model now."
-                    scope.launch { runCatching { LiteLink.restart() } }
+                    result = true to (if (plan) "A0 Lite no longer uses your ChatGPT plan." else "The key is removed.") +
+                        if (!used) "" else if (plan) " It has no model now." else " A0 Lite has no model now."
+                    if (used) scope.launch { runCatching { LiteLink.restart() } }
                 })
             }
             if (kind != Kind.PHONE) Text(LiteModelText.COST, color = A0PocketColors.TextPrimary, fontSize = 13.sp)

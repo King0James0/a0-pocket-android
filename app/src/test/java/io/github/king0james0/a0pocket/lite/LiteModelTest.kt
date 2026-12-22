@@ -42,6 +42,40 @@ class LiteModelTest {
         assertNull("its Keystore key went too", key)
     }
 
+    /** U3: one choice of each kind stays set up, and the one chosen last is in use. */
+    @Test
+    fun severalModelsStaySetUpAndOneIsInUse() {
+        val claude = Choice(Kind.CLAUDE, Kind.CLAUDE.url, "c", "k1")
+        val own = Choice(Kind.OWN, "https://llm.example.com/v1", "o", "k2", "cert")
+        LiteModel.save(own)
+        LiteModel.save(claude)
+        LiteModel.init(file)                                       // a cold start
+        assertEquals(claude, LiteModel.saved.value)
+        assertEquals("in the page's order", listOf(claude, own), LiteModel.kept.value)
+        LiteModel.save(own.copy(model = "o2"))                     // another model of the same kind takes its place
+        assertEquals(listOf(claude, own.copy(model = "o2")), LiteModel.kept.value)
+        LiteModel.remove(Kind.CLAUDE)
+        assertEquals("the one in use stays", "o2", LiteModel.saved.value?.model)
+        LiteModel.save(claude)
+        LiteModel.remove(Kind.CLAUDE)
+        LiteModel.init(file)
+        assertNull("no other one is put in use by itself", LiteModel.saved.value)
+        assertEquals(listOf(own.copy(model = "o2")), LiteModel.kept.value)
+        LiteModel.remove(Kind.OWN)
+        assertTrue("the last one takes the sealed text and the key with it", file.values.isEmpty() && key == null)
+    }
+
+    /** What 0.3.1 kept: one bare choice. An update must not ask the user for the key again. */
+    @Test
+    fun theChoiceOfAnOlderVersionStays() {
+        val old = """{"kind":"OPENAI","url":"https://api.openai.com/v1","model":"m","key":"k","cert":""}"""
+        file.edit().putString("sealed", io.github.king0james0.a0pocket.util.Sealed.seal(old, LiteModel.secret())).commit()
+        LiteModel.init(file)
+        val c = Choice(Kind.OPENAI, Kind.OPENAI.url, "m", "k")
+        assertEquals(c, LiteModel.saved.value)
+        assertEquals(listOf(c), LiteModel.kept.value)
+    }
+
     @Test
     fun theConfigNamesProviderModelAndAddressButNeverTheKey() {
         val start = Json.parseToJsonElement("""{"plugins": {"a0lite/codex": false}, "providers": {"openai": {"title": "OpenAI API"}}}""").jsonObject

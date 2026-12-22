@@ -18,6 +18,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.jsonArray
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.IOException
@@ -93,7 +96,11 @@ object LiteModel {
     internal var http: OkHttpClient = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build()
 
     private val _saved = MutableStateFlow<Choice?>(null)
+    /** The choice in use. */
     val saved: StateFlow<Choice?> = _saved
+    private val _kept = MutableStateFlow<List<Choice>>(emptyList())
+    /** U3: every choice that is set up, one of a kind; [saved] is one of them, or none is in use. */
+    val kept: StateFlow<List<Choice>> = _kept
 
     /** At start, in both of the app's processes. */
     fun init(context: Context) = init(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
@@ -101,24 +108,36 @@ object LiteModel {
     internal fun init(prefs: SharedPreferences) {
         this.prefs = prefs
         val sealed = prefs.getString(K_SEALED, null)
-        _saved.value = sealed?.let {
+        val (used, all) = sealed?.let {
             runCatching { decode(Sealed.open(it, secret())) }.onFailure {
                 LogCollector.w(TAG, "the kept model could not be opened (${it::class.simpleName}); set it again")
                 clear()
             }.getOrNull()
-        }
+        } ?: (null to emptyList())
+        _saved.value = used
+        _kept.value = all
     }
 
-    fun save(choice: Choice) {
-        check(checkNotNull(prefs).edit().putString(K_SEALED, Sealed.seal(encode(choice), secret())).commit()) { "the model could not be kept" }
-        _saved.value = choice
+    /** Keeps [choice], in the place of another one of its kind, and puts it in use. */
+    fun save(choice: Choice) = keep(choice, (_kept.value.filter { it.kind != choice.kind } + choice).sortedBy { it.kind })
+
+    /** "Remove key": this kind's choice goes; with the last one the sealed text AND its Keystore key go. */
+    fun remove(kind: Kind) {
+        val rest = _kept.value.filter { it.kind != kind }
+        if (rest.isEmpty()) clear() else keep(_saved.value?.takeIf { it.kind != kind }, rest)
     }
 
-    /** "Remove key": the sealed text AND its Keystore key go. */
     fun clear() {
         prefs?.edit()?.remove(K_SEALED)?.commit()
         runCatching { dropSecret() }
         _saved.value = null
+        _kept.value = emptyList()
+    }
+
+    private fun keep(used: Choice?, all: List<Choice>) {
+        check(checkNotNull(prefs).edit().putString(K_SEALED, Sealed.seal(encode(used, all), secret())).commit()) { "the model could not be kept" }
+        _saved.value = used
+        _kept.value = all
     }
 
     fun isLocalHttp(typed: String) = LOCAL_HTTP.matches(typed.trim())
@@ -160,6 +179,12 @@ object LiteModel {
 
     /** A certificate's SHA-256 as other tools show it: pairs of hex digits with colons. */
     fun fingerprint(cert: String): String = MessageDigest.getInstance("SHA-256").digest(Base64.getDecoder().decode(cert)).joinToString(":") { "%02X".format(it) }
+
+    /** [models] for a choice; a ChatGPT plan asks with its sign-in. */
+    suspend fun offered(c: Choice): List<String> {
+        val key = if (c.kind != Kind.CHATGPT) c.key else withContext(Dispatchers.IO) { ChatGpt.access() } ?: throw ChatGpt.Refused("Continue with ChatGPT first.")
+        return models(c.kind, c.url, key, c.cert)
+    }
 
     /** "Test": the provider's list of models, by ONE GET with the headers A0 Lite sends. No tokens are spent. */
     suspend fun models(kind: Kind, url: String, key: String, cert: String = ""): List<String> = withContext(Dispatchers.IO) {
@@ -242,11 +267,18 @@ object LiteModel {
     fun without(config: JsonObject): JsonObject =
         if (Kind.entries.any { it.id == config.str("provider") }) JsonObject(config - setOf("provider", "model", "context")) else config
 
-    private fun encode(c: Choice) = buildJsonObject { put("kind", c.kind.name); put("url", c.url); put("model", c.model); put("key", c.key); put("cert", c.cert) }.toString()
+    private fun encode(used: Choice?, all: List<Choice>) = buildJsonObject {
+        put("used", used?.kind?.name)
+        putJsonArray("models") {
+            all.forEach { c -> addJsonObject { put("kind", c.kind.name); put("url", c.url); put("model", c.model); put("key", c.key); put("cert", c.cert) } }
+        }
+    }.toString()
 
-    private fun decode(text: String): Choice {
+    private fun decode(text: String): Pair<Choice?, List<Choice>> {
+        fun choice(o: JsonObject) = Choice(Kind.valueOf(o.str("kind")!!), o.str("url")!!, o.str("model")!!, o.str("key")!!, o.str("cert").orEmpty())
         val o = Json.parseToJsonElement(text).jsonObject
-        return Choice(Kind.valueOf(o.str("kind")!!), o.str("url")!!, o.str("model")!!, o.str("key")!!, o.str("cert").orEmpty())
+        val all = (o["models"] ?: return choice(o).let { it to listOf(it) }).jsonArray.map { choice(it.jsonObject) }   // up to 0.3.1: one choice, bare
+        return all.find { it.kind.name == o.str("used") } to all
     }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull

@@ -62,7 +62,7 @@ class LiteLookTest {
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) {
                 androidx.compose.foundation.layout.Box(Modifier.width(360.dp)) {
-                    Composer(null, running, false, { _, _, _ -> true }, { _, _, _ -> true }, middle = { LiteButton(null, it) })
+                    Composer(null, running, false, { _, _, _ -> true }, { _, _, _ -> true }, middle = { LiteButton(null, it) {} })
                 }
             }
         }
@@ -90,6 +90,56 @@ class LiteLookTest {
         ui.onNodeWithContentDescription("Using ChatGPT plan").assertHeightIsAtLeast(44.dp).performClick()
         ui.waitForIdle()
         assertEquals("the panel still has everything", 1, count("Manage usage"))
+    }
+
+    /** U3: a tap on the small button shows the models that are set up; one more tap puts another one in use. */
+    @Test fun theSheetSwitchesTheModel() {
+        val stub = StubModel()
+        val http = LiteModel.http
+        LiteModel.http = stub.client()
+        val claude = LiteModel.Choice(LiteModel.Kind.CLAUDE, stub.url, "claude-old", "k")
+        LiteModel.save(claude)
+        LiteModel.save(LiteModel.Choice(LiteModel.Kind.CHATGPT, stub.url, "gpt-x", ""))
+        var small by mutableStateOf(false)
+        var added = 0
+        fun open(name: String) { ui.onNodeWithText(name).performClick(); ui.waitForIdle() }
+        try {
+            ui.setContent { io.github.king0james0.a0pocket.ui.theme.PocketTheme(dark = true) { LiteButton(null, small) { added++ } } }
+            open("Using ChatGPT plan")
+            for (text in listOf("ChatGPT plan", "gpt-x", "Claude", "claude-old", "Add a model", "Commands")) assertTrue(text, count(text) >= 1)
+            assertEquals("Change is for the one in use", 1, count("Change"))
+            shot("sheet")
+            open("claude-old")
+            assertEquals(claude, LiteModel.saved.value)
+            assertEquals("the sheet closed", 0, count("Add a model"))
+
+            open("Claude")
+            open("Change")
+            ui.waitUntil(20_000) { count("stub-1") == 1 }                     // the company's own list
+            open("stub-1")
+            assertEquals(claude.copy(model = "stub-1"), LiteModel.saved.value)
+            assertEquals("the plan stays set up", 2, LiteModel.kept.value.size)
+
+            open("Claude"); open("+  Add a model")
+            assertEquals("the page that sets up a model", 1, added)
+
+            small = true                                                      // a turn runs
+            ui.waitForIdle()
+            ui.onNodeWithContentDescription("Claude").performClick()
+            ui.waitForIdle()
+            assertEquals(1, count("You can switch the model when it ends."))
+            open("gpt-x")
+            assertEquals("a running turn keeps its model", LiteModel.Kind.CLAUDE, LiteModel.saved.value?.kind)
+        } finally {
+            LiteModel.http = http
+            stub.close()
+        }
+    }
+
+    private fun shot(name: String) {
+        val dir = File(app.getExternalFilesDir(null), "s8").apply { mkdirs() }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            ?.let { b -> File(dir, "$name.png").outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
     }
 
     private fun top(text: String) = ui.onNodeWithContentDescription(text).getUnclippedBoundsInRoot().let { (it.top + it.bottom) / 2 }

@@ -70,7 +70,7 @@ class A0LiteFilesTest {
         ConfigManager.commandMode = ConfigManager.CommandMode.ASK              // Restricted: a file needs no Allow
         ui.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
-                ChatThreadScreen(chat, "Chat", onMenu = {}, onCreated = { chat = it })
+                ChatThreadScreen(chat, "Chat", onMenu = {}, onCreated = { chat = it }, onModel = {})
             }
         }
     }

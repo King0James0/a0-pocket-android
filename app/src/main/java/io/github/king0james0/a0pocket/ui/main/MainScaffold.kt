@@ -199,6 +199,7 @@ fun MainScaffold(onForgotten: () -> Unit = {}, onSetup: (lite: Boolean) -> Unit 
                                 ConfigManager.activeChatContext = id
                                 ConfigManager.composingNewChat = false
                             },
+                            onModel = { navController.navigate("model") },
                             // the menu's Delete: the same fall-back as the lists' delete
                             onDeleted = { ConfigManager.activeChatContext = ChatsHub.chats.value.firstOrNull()?.id ?: "" },
                         )

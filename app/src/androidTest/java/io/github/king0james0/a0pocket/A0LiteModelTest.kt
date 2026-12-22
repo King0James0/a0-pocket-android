@@ -100,6 +100,29 @@ class A0LiteModelTest {
         assertTrue("the planted key is in no log", StubModel.PLANTED !in shell("logcat -d"))
     }
 
+    /** U3: a chat goes on with another company's model: the next request has the words and the tool results so far. */
+    @Test fun aChatGoesOnWithAnotherModel() = runBlocking {
+        LiteModel.save(Choice(Kind.OPENAI, url(Kind.OPENAI), "stub-1", StubModel.PLANTED))
+        LiteLink.restart()
+        val (id, first) = turn(null, "remember the word zebra")
+        assertTrue(said(first), "The tool said" in said(first))                 // with a tool call, kept as OpenAI sent it
+        for (kind in listOf(Kind.CLAUDE, Kind.GEMINI, Kind.OWN, Kind.OPENAI)) {
+            stub.bodies.clear()
+            assertTrue(LiteLink.use(Choice(kind, url(kind), "stub-1", StubModel.PLANTED), id))
+            val (same, events) = turn(id, "go on with ${kind.label}")
+            assertEquals("the same chat", id, same)
+            assertTrue("${kind.label}: ${errors(events)}", said(events).isNotEmpty() && errors(events).isEmpty())
+            val asked = stub.bodies.first().second.toString()
+            assertTrue("${kind.label} got the chat so far: $asked", "remember the word zebra" in asked && "env-hits=0" in asked)
+        }
+        val (_, slow) = turn(id, "slow please") {
+            while (!LiteLink.running) kotlinx.coroutines.delay(50)
+            assertTrue("a running turn keeps its model", !LiteLink.use(Choice(Kind.OWN, url(Kind.OWN), "other", ""), id))
+            LiteLink.stop()
+        }
+        assertEquals("nothing else was put in use: $slow", "stub-1", LiteModel.saved.value?.model)
+    }
+
     @Test fun pythonRefusesAnHttpAddressAndSaysWhatToDoWithNoModel() = runBlocking {
         LiteModel.save(Choice(Kind.OWN, "http://llm.example.com:9/v1", "stub-1", ""))   // past the page, straight into the store
         LiteLink.restart()

@@ -21,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Warning
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -43,9 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
-import io.github.king0james0.a0pocket.lite.ChatGpt
 import io.github.king0james0.a0pocket.lite.LiteAsk
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.lite.LiteModel
@@ -76,23 +74,21 @@ fun LitePanel(contextId: String, running: Boolean) {
 
 /**
  * U1 (James, 2026-12-22: three lines above the message box "consume too much chat space"): one button between the
- * microphone and Send with the model in use, and a warning sign while Unrestricted is on (L8). A tap opens the rest: that
- * mode in words, the tokens (L9) and, for a ChatGPT plan, "Manage usage" (L6, OpenAI's UI guidelines: "Using ChatGPT
- * plan" near the composer, with that link). [small]: only the signs, beside "Send now" and "Send next".
+ * microphone and Send with the model in use, and a warning sign while Unrestricted is on (L8). A tap opens [ModelSheet]
+ * with the rest (OpenAI's UI guidelines: "Using ChatGPT plan" near the composer, with "Manage usage"). [small]: a turn
+ * runs, so only the signs, beside "Send now" and "Send next". [onModel] opens the page that sets up a model.
  */
 @Composable
-fun LiteButton(contextId: String?, small: Boolean) {
+fun LiteButton(contextId: String?, small: Boolean, onModel: () -> Unit) {
     val c = LocalPocket.current
-    val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val mode by ConfigManager.commandModeFlow.collectAsStateWithLifecycle()
-    val usage by LiteLink.usage.collectAsStateWithLifecycle()
     val model by LiteModel.saved.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
     val free = mode == ConfigManager.CommandMode.FREE
-    val plan = model?.kind == LiteModel.Kind.CHATGPT
-    val name = if (plan) "Using ChatGPT plan" else model?.kind?.label ?: "No model"
+    val name = if (model?.kind == LiteModel.Kind.CHATGPT) "Using ChatGPT plan" else model?.kind?.label ?: "No model"
     Box {
-        Box(Modifier.heightIn(min = PocketSize.touch).clip(CircleShape).clickable(onClickLabel = "Show the details") { open = true }
+        Box(Modifier.heightIn(min = PocketSize.touch).clip(CircleShape).clickable(onClickLabel = "Choose the model") { keyboard?.hide(); open = true }
             .semantics { if (small) contentDescription = name }, contentAlignment = Alignment.Center) {
             Row(Modifier.clip(CircleShape).background(c.fill).padding(horizontal = if (small) 6.dp else 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -102,16 +98,7 @@ fun LiteButton(contextId: String?, small: Boolean) {
                 if (!small || !free) Icon(Icons.Outlined.KeyboardArrowUp, contentDescription = null, tint = c.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (free) Text("Unrestricted is on: commands run without asking.", color = c.warning, style = MaterialTheme.typography.bodyMedium)
-                usage?.takeIf { it.chat == contextId }?.line()?.let { Text(it, color = c.textSecondary, style = MaterialTheme.typography.bodySmall) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, color = c.text, style = MaterialTheme.typography.bodyMedium)
-                    if (plan) TextButton(onClick = { open = false; ChatGpt.open(context, ChatGpt.USAGE) }) { Text("Manage usage") }
-                }
-            }
-        }
+        if (open) ModelSheet(contextId, running = small, onAdd = onModel, onDismiss = { open = false })
     }
 }
 

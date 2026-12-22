@@ -66,6 +66,8 @@ object LiteLink {
         private set
     /** The open chat is a new one that got no message yet: the next new chat is this one. */
     @Volatile private var unused = false
+    /** The open chat's process still has the model from before [use]: the next [open] starts a new one. */
+    @Volatile private var stale = false
     private val _events = MutableSharedFlow<JsonObject>(extraBufferCapacity = 1024)
     val events: SharedFlow<JsonObject> = _events
     /** L8: the open chat's commands that wait for the user's Allow or Deny. */
@@ -91,7 +93,7 @@ object LiteLink {
 
     /** Opens the saved chat [want], or a new chat when it is null, and returns its id. */
     suspend fun open(want: String?): String = lock.withLock {
-        chat?.let { if (socket != null && (want == it || want == null && unused)) return it }
+        chat?.let { if (!stale && socket != null && (want == it || want == null && unused)) return it }
         PythonRuntime.unavailableReason()?.let { throw PocketApiException(0, "no_python", it) }
         withContext(Dispatchers.IO) {
             end()
@@ -238,6 +240,18 @@ object LiteLink {
     /** L5: a new model or key holds from A0 Lite's next start, so the open chat's process ends now; the next message opens it again. */
     suspend fun restart() = lock.withLock { withContext(Dispatchers.IO) { end() } }
 
+    /** U3: the chat [want] goes on with [choice] from its next message. A running turn keeps its model: false. */
+    fun use(choice: LiteModel.Choice, want: String?): Boolean {
+        if (running) return false
+        LiteModel.save(choice)
+        stale = true
+        scope.launch {
+            lock.withLock { if (stale) withContext(Dispatchers.IO) { end() } }      // a message sent meanwhile has started the new one
+            warm(want)
+        }
+        return true
+    }
+
     /** The saved chats, latest first. */
     fun chats(): List<PocketChat> = A0Lite.chats(app).listFiles().orEmpty().filter { File(it, "meta.json").isFile }.map { dir ->
         val meta = runCatching { Json.parseToJsonElement(File(dir, "meta.json").readText()).jsonObject }.getOrNull()
@@ -273,8 +287,9 @@ object LiteLink {
 
     /** The open chat's process ends: no other chat can start in it (A0LiteService). */
     private suspend fun end() {
-        socket?.let { runCatching { it.close() } }
-        socket = null; out = null; chat = null; running = false
+        val s = socket
+        socket = null; out = null; chat = null; running = false; stale = false     // first: the reader of a closed socket says "gone" while it is this one
+        s?.let { runCatching { it.close() } }
         _asks.value = emptyList()
         binding?.let { runCatching { app.unbindService(it) } }
         binding = null
