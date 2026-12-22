@@ -17,21 +17,25 @@ object ServerLinks {
         data object Other : Target
     }
 
-    private val IMAGE_MD = Regex("""!\[[^\]]*]\(\s*img://([^)\s]+)\s*\)""")
-    private val IMG = Regex("""img://([^)\s"'<>]+)""")
-    private val FILE = Regex("""file://([^)\s"'<>]+)""")
+    private const val BOX = "```[\\s\\S]*?```"
+    private val IMAGE_MD = Regex(BOX + """|!\[[^\]]*]\(\s*img://[^)\s]+\s*\)""")     // a code box first, so it stays whole
+    // L1: only an absolute path with a file ending is a file; "file://" alone, or file://report, is a word in a sentence
+    private const val PATH = """(/[^)\s"'<>`]*\.[a-zA-Z0-9]{1,12})(?![a-zA-Z0-9/])"""
+    private val IMG = Regex("img://$PATH")
+    private val FILE = Regex("file://$PATH")
     private const val PART = """[a-zA-Z0-9_.~@%+=,()\-]+(?: [a-zA-Z0-9_.~@%+=,()\-]+)*"""
     private val BARE = Regex("""(?<=^|[> `'"\n])(/(?:$PART/)*$PART\.[a-zA-Z0-9]{1,12})(?=$|[\s.,;:!?)\]}'"`])""")
-    private val FENCE = Regex("```[\\s\\S]*?```")
+    private val FENCE = Regex(BOX)
     private const val MAX = 10                   // rows under one reply; a longer list stays in the text
 
     fun find(reply: String): Found {
         val pictures = LinkedHashSet<String>()
-        IMG.findAll(reply).forEach { pictures += decode(it.groupValues[1]) }
-        val text = IMAGE_MD.replace(reply, "")
+        IMG.findAll(FENCE.replace(reply, "")).forEach { pictures += decode(it.groupValues[1]) }
+        val text = IMAGE_MD.replace(reply) { if (it.value.startsWith("```")) it.value else "" }
+        val plain = FENCE.replace(text, "")
         val files = LinkedHashSet<String>()
-        FILE.findAll(text).forEach { files += decode(it.groupValues[1]) }
-        BARE.findAll(FENCE.replace(text, "")).forEach { files += it.groupValues[1] }
+        FILE.findAll(plain).forEach { files += decode(it.groupValues[1]) }
+        BARE.findAll(plain).forEach { files += it.groupValues[1] }
         files.removeAll(pictures)
         return Found(text, pictures.take(MAX), files.take(MAX))
     }

@@ -45,6 +45,27 @@ class ServerLinksTest {
         assertTrue(f.files.isEmpty())
     }
 
+    private fun rows(text: String) = ServerLinks.find(text).let { it.pictures + it.files }
+
+    /** L1 (James's phone, 0.3.0): a reply that only talks about `file://` got a file row named "`". */
+    @Test
+    fun wordsAboutLinksAreNotFiles() {
+        assertEquals(emptyList<String>(), rows("A download starts with `file://` and a picture with `img://`."))
+        assertEquals(emptyList<String>(), rows("```\nfile:///a0/usr/workdir/x.pdf\nimg:///a0/usr/workdir/x.png\n```"))
+        assertEquals(emptyList<String>(), rows("Write file://report or img://picture."))
+        val box = "Write this:\n```\n![cat](img:///a0/usr/workdir/cat.png)\n```"
+        assertEquals("a picture's markdown in a code box stays as text", box, ServerLinks.find(box).text)
+    }
+
+    @Test
+    fun realLinksKeepTheirRows() {                                  // CONTROL for wordsAboutLinksAreNotFiles
+        assertEquals(listOf("/a0/usr/workdir/cat.png"), ServerLinks.find("![cat](img:///a0/usr/workdir/cat.png)").pictures)
+        assertEquals(listOf("/a0/usr/workdir/report.pdf"), rows("It is in `/a0/usr/workdir/report.pdf`."))
+        assertEquals(listOf("/a0/usr/workdir/a b.txt"), rows("`file:///a0/usr/workdir/a%20b.txt`"))
+        assertEquals(listOf("/a0/usr/workdir/a.tar.gz"), rows("[one](file:///a0/usr/workdir/a.tar.gz) and see notes.txt"))
+        assertEquals(listOf("/a0/usr/workdir/r\u00e9sum\u00e9.pdf"), rows("Here: file:///a0/usr/workdir/r\u00e9sum\u00e9.pdf."))
+    }
+
     @Test
     fun anEncodedPathIsReadAsTheFileName() {
         val f = ServerLinks.find("[x](file:///a0/usr/workdir/my%20report.pdf)")
