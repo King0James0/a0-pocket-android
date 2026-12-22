@@ -290,10 +290,14 @@ LOOK = (
     "the date: call the terminal tool first, never guess."
 )
 
-# R-F: no provider the app talks to makes pictures for it, and a drawn cat is a poor photo
+# R-F: found and made pictures both have their place, and made ones get better with the models (James, 2026-12-22)
 PICTURES = (
-    "You have no picture generator. Asked for a photo or a realistic picture, find a real one on the web, save it in the "
-    "work folder and name its source; if you find none, say that you can only draw a simple picture with code."
+    "A picture can be found or made. Asked to find one, or for a photo: get a real one from the web. Asked to draw, make or "
+    "create one: make it yourself. Asked only for a picture of something: give both, one found and one made, and say which "
+    "is which. To find one, use python3, for example with https://api.openverse.org/v1/images/?q=<words> (no key; send the "
+    "header User-Agent: a0pocket; each of `results` has url, creator, license and foreign_landing_url), and name its author "
+    "and licence. To make one, use a picture tool if you have one, else draw it with code as well as you can, as PNG or SVG. "
+    "Save each as a file in the work folder and link it in your reply."
 )
 
 

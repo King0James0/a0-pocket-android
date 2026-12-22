@@ -137,7 +137,7 @@ private fun Attachment(contextId: String, name: String, onAccent: Boolean) {
 private fun Picture(contextId: String, name: String) {
     val context = LocalContext.current
     var bitmap by remember(name) { mutableStateOf<android.graphics.Bitmap?>(null) }
-    LaunchedEffect(name) { bitmap = runCatching { decodePicture(ChatsHub.fetch(context, contextId, name)) }.getOrNull() }
+    LaunchedEffect(name) { bitmap = runCatching { decodePicture(context, ChatsHub.fetch(context, contextId, name)) }.getOrNull() }
     var open by remember { mutableStateOf(false) }
     val b = bitmap
     if (b == null) {
@@ -277,7 +277,7 @@ private fun ServerPicture(path: String, onAccent: Boolean = false) {
     var bitmap by remember(path) { mutableStateOf<android.graphics.Bitmap?>(null) }
     var failed by remember(path) { mutableStateOf<String?>(null) }
     LaunchedEffect(path) {
-        runCatching { decodePicture(ChatsHub.fetchServerFile(context, path)) }
+        runCatching { decodePicture(context, ChatsHub.fetchServerFile(context, path)) }
             .onSuccess { bitmap = it }.onFailure { failed = it.message ?: "This picture cannot be shown." }
     }
     var open by remember { mutableStateOf(false) }

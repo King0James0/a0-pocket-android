@@ -74,6 +74,8 @@ class LiteFilesTest {
         assertEquals("Here:\n\n[Download the notes](sandbox:$own/notes.txt)", f.text)
         for (reply in listOf("[notes](notes.txt)", "It is $own/notes.txt.", "It is `$own/notes.txt`", "See file://$own/notes.txt and more.txt"))
             assertEquals(reply, listOf(notes), named(reply).files)
+        val dog = File(work, "dog.svg").apply { writeText("x") }.canonicalPath
+        assertEquals("an SVG is a picture, no file row", listOf(dog) to emptyList<String>(), named("[dog](sandbox:$own/dog.svg)").let { it.pictures to it.files })
         assertEquals("a drawn picture that is gone keeps its place, for its sentence", listOf("$own/gone.png"), named("![x](sandbox:$own/gone.png)").pictures)
     }
 

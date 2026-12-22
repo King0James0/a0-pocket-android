@@ -89,4 +89,19 @@ class A0LitePicturesTest {
             shot("3-gone")
         }
     }
+
+    /** An SVG is drawn; what it asks the web for, or a script in it, does nothing. */
+    @Test fun anSvgDrawingIsAPicture() = kotlinx.coroutines.runBlocking {
+        val file = File(app.cacheDir, "dog.svg")
+        file.writeText("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" onload="document.documentElement.innerHTML=''">
+            <rect width="200" height="100" fill="#0000ff"/><circle cx="100" cy="50" r="30" fill="#ff0000"/>
+            <script>document.documentElement.innerHTML=''</script><image href="${stub.url}/dog.png" x="170" y="70" width="30" height="30"/></svg>""")
+        val b = io.github.king0james0.a0pocket.ui.chats.decodePicture(app, file)
+        File(app.getExternalFilesDir(null), "s8").apply { mkdirs() }.let { d -> File(d, "p-svg.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        fun at(x: Int, y: Int) = "%08x".format(b.getPixel(b.width * x / 100, b.height * y / 100))
+        assertEquals("the circle, the field, the white around it", listOf("ffff0000", "ff0000ff", "ffffffff"), listOf(at(50, 50), at(10, 50), at(50, 5)))
+        assertTrue("nothing was fetched", stub.heads.isEmpty())
+        file.writeText("not a drawing")
+        assertEquals("This picture cannot be shown.", runCatching { io.github.king0james0.a0pocket.ui.chats.decodePicture(app, file) }.exceptionOrNull()?.message)
+    }
 }

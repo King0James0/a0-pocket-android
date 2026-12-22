@@ -1,8 +1,13 @@
 package io.github.king0james0.a0pocket.ui.chats
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.view.View
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -56,9 +61,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import io.github.king0james0.a0pocket.api.PocketApiException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.IOException
+import java.util.Base64
+import kotlin.coroutines.resume
 
 /**
  * Full-screen viewers for a chat file (James, 2026-12-04): a picture with pinch zoom (a double tap resets it),
@@ -87,11 +96,46 @@ internal fun FullScreen(onClose: () -> Unit, content: @Composable BoxScope.() ->
 }
 
 /** A picture file, turned by its EXIF orientation (BitmapFactory showed a photo sideways). */
-internal suspend fun decodePicture(file: File): Bitmap = withContext(Dispatchers.Default) {
+internal suspend fun decodePicture(context: Context, file: File): Bitmap = if (file.extension.lowercase() == "svg") drawSvg(context, file) else withContext(Dispatchers.Default) {
     try {
         ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
     } catch (e: IOException) {
         throw PocketApiException(0, "bad_picture", "This picture cannot be shown.")
+    }
+}
+
+private const val SVG_SIDE = 1024                    // px, both sides; the drawing is centred in it on white
+
+/**
+ * An SVG drawing (James's phone, 2026-12-22: a dog as SVG was a file no app of the phone could show). Android has no
+ * decoder for it, but its web view draws one: as an `<img>`, so no script in it runs, and with the network off.
+ */
+private suspend fun drawSvg(context: Context, file: File): Bitmap {
+    val svg = withContext(Dispatchers.IO) { file.readBytes() }
+    if ("<svg" !in svg.decodeToString()) throw PocketApiException(0, "bad_picture", "This picture cannot be shown.")
+    return withContext(Dispatchers.Main) {
+        val web = WebView(context)
+        try {
+            web.settings.blockNetworkLoads = true
+            web.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            val side = View.MeasureSpec.makeMeasureSpec(SVG_SIDE, View.MeasureSpec.EXACTLY)
+            web.measure(side, side)
+            web.layout(0, 0, SVG_SIDE, SVG_SIDE)
+            withTimeoutOrNull(10_000) {
+                suspendCancellableCoroutine<Unit> { drawn ->
+                    web.webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView, url: String?) = view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
+                            override fun onComplete(requestId: Long) { if (drawn.isActive) drawn.resume(Unit) }
+                        })
+                    }
+                    web.loadDataWithBaseURL(null, "<body style='margin:0;background:#fff'><img style='display:block;width:100vw;height:100vh;object-fit:contain' " +
+                        "src='data:image/svg+xml;base64,${Base64.getEncoder().encodeToString(svg)}'>", "text/html", "utf-8", null)
+                }
+            } ?: throw PocketApiException(0, "bad_picture", "This picture cannot be shown.")
+            Bitmap.createBitmap(SVG_SIDE, SVG_SIDE, Bitmap.Config.ARGB_8888).also { web.draw(Canvas(it)) }
+        } finally {
+            web.destroy()
+        }
     }
 }
 

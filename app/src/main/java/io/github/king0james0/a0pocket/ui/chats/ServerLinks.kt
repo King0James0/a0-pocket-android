@@ -65,7 +65,7 @@ object ServerLinks {
         return Found(text, pictures.take(MAX), files.take(MAX))
     }
 
-    fun isPicture(path: String) = path.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "heic")
+    fun isPicture(path: String) = path.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "svg")
 
     /**
      * What a tap on a link in a reply does: a web page opens in the browser, a server file downloads, anything else is

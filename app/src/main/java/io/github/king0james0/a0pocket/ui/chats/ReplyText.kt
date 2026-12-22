@@ -88,7 +88,7 @@ fun ReplyText(text: String) {
                         if (!lite) say("Downloading ${ServerLinks.name(target.path)}…")
                         scope.launch {
                             runCatching { ChatsHub.fetchServerFile(context, target.path) }
-                                .mapCatching { if (lite && ServerLinks.isPicture(it.name)) picture = decodePicture(it) else ChatsHub.open(context, it) }
+                                .mapCatching { if (lite && ServerLinks.isPicture(it.name)) picture = decodePicture(context, it) else ChatsHub.open(context, it) }
                                 .onFailure { say(it.message ?: "This file cannot be downloaded.") }
                         }
                     }
