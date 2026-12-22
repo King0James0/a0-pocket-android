@@ -1,10 +1,15 @@
 # A0 Pocket
 
-**A0 Pocket** is an unofficial native Android app for [Agent Zero](https://github.com/agent0ai/agent-zero). Chat with your Agent Zero, manage its scheduled tasks and read what is new, from your phone, over HTTPS. It also has an SSH terminal for a server you choose.
+**A0 Pocket** is an unofficial native Android app for [Agent Zero](https://github.com/agent0ai/agent-zero). There are two ways to use it, and you can set up both:
 
-A0 Pocket is not made by the Agent Zero team. The app needs the [A0 Pocket plugin](https://github.com/King0James0/a0-pocket-plugin) installed in your Agent Zero; without it the app has nothing to talk to.
+- **Agent Zero, on your server.** The agent runs on your own Agent Zero server, and the phone is the remote control: chat, manage scheduled tasks and read what is new, over HTTPS. This way needs the [A0 Pocket plugin](https://github.com/King0James0/a0-pocket-plugin) in your Agent Zero.
+- **A0 Lite, on this phone.** The agent runs on the phone itself. This way needs no server and no plugin. You bring a model: an API key, your ChatGPT plan, your own model server, or a small model that runs on the phone.
 
-A0 Pocket is not the phone app that the `mobile_apps` plugin offers for download. It is a different app, and it works only with the A0 Pocket plugin.
+It also has an SSH terminal for a server you choose.
+
+A0 Pocket is not made by the Agent Zero team. [A0 Lite](https://github.com/agent0ai/a0lite) is a small open-source agent that the Agent Zero team makes; A0 Pocket runs it inside the app.
+
+A0 Pocket is not the phone app that the `mobile_apps` plugin offers for download. It is a different app, and it connects to Agent Zero only through the A0 Pocket plugin.
 
 ## Support
 
@@ -14,32 +19,53 @@ If this app is useful to you, you can support the developer.
 
 ## What it does
 
+With Agent Zero on your server:
+
 - **Chats:** your Agent Zero chats, new chats, replies as they arrive, and attachments.
 - **Tasks:** Agent Zero's scheduled tasks: see them, make or delete one, run one now, turn one on or off, and read its last result.
 - **What is new:** replies and task results that ended while the app was closed wait in one list for your next open.
+
+With A0 Lite on the phone:
+
+- **Chat, write and plan** with the model you chose: Claude, OpenAI, a ChatGPT plan, Gemini, Grok, your own model server, or a model on the phone.
+- **Files:** give it photos, videos, voice notes and files. The pictures and files that it makes show in the chat. Not every model can see pictures; the app tells you when yours cannot.
+- **Web search with sources** with Claude, OpenAI, a ChatGPT plan or Gemini. Your provider can bill searches.
+- **Commands in the app's own folder:** it can make and read files and run Python. The app shows you each command, and by default it waits for your OK.
+- **A model on the phone:** download Qwen3.5 0.8B (507 MB) in the app. It needs no key and works with no network. It is slower than an online model and makes more mistakes.
+
+A0 Lite on a phone cannot do everything that it can do on a computer. There is no package installer, no git and no compiler, and it cannot see other apps' data.
+
+With both:
+
 - **Terminal:** an SSH shell to a host you choose. The phone makes its own key; a new host asks before it connects, and a host whose key changed is blocked. The Terminal tab asks for your fingerprint, face or screen lock first (a phone with no screen lock skips this).
-- **Demo mode:** "Try the demo" on the first screen shows the app with made-up chats. Nothing is sent anywhere.
 
 ## Requirements
 
 - An Android phone with Android 14 or newer.
-- Agent Zero with the [A0 Pocket plugin](https://github.com/King0James0/a0-pocket-plugin) installed and enabled.
-- An `https://` address for your Agent Zero that your phone can reach. The app refuses plain `http://`. For example: Tailscale's HTTPS, or a reverse proxy that has a certificate.
+- For Agent Zero on your server:
+  - Agent Zero with the [A0 Pocket plugin](https://github.com/King0James0/a0-pocket-plugin) installed and enabled.
+  - An `https://` address for your Agent Zero that your phone can reach. The app refuses plain `http://`. For example: Tailscale's HTTPS, or a reverse proxy that has a certificate.
+- For A0 Lite on the phone:
+  - A 64-bit phone.
+  - A model: an API key, a ChatGPT plan, your own model server, or the model on the phone. The model on the phone needs an ARM processor and 2 GB of memory; a phone that cannot run it does not show it.
 
 ## Install
 
-1. Install the plugin in Agent Zero first (see the plugin's README).
-2. Download the APK from this repo's [Releases](https://github.com/King0James0/a0-pocket-android/releases). Each release lists the APK's SHA-256; compare it before you install.
-3. Open the APK on your phone, and allow installs from that source when Android asks.
+1. Download the APK from this repo's [Releases](https://github.com/King0James0/a0-pocket-android/releases). Each release lists the APK's SHA-256; compare it before you install.
+2. Open the APK on your phone, and allow installs from that source when Android asks.
+3. Open the app and choose **A0 Lite, on this phone** or **Agent Zero, on your server**. You can set up the other one later, in Settings.
 
 To update, install a newer APK from this repo's Releases over the old one.
 
-## Pair your phone
+## Pair your phone with Agent Zero
+
+A0 Lite does not need this. Install the plugin in Agent Zero first (see the plugin's README).
+
 
 1. In Agent Zero's web UI, open the **Plugins** list, then **A0 Pocket**, then **Open**. This page needs your Agent Zero login.
 2. Check the **Server address for the phone**. It must be the `https://` address your phone uses.
 3. Press **Make a pairing code**. The page shows an 8-character code, and a QR code for an `https://` address. A code works one time and ends after 10 minutes.
-4. Open the app. Its first screen offers:
+4. In the app, choose **Agent Zero, on your server**. The page **Connect to Agent Zero** offers:
    - **Scan the code:** tap **Scan** and point the camera at the QR code; or
    - **Type the code:** tap **Type**, type the address and the 8-character code, and tap **Pair**.
 5. Done. The plugin page now lists your phone. You can remove it there, or with **Disconnect** in the app's Settings.
@@ -49,14 +75,17 @@ To update, install a newer APK from this repo's Releases over the old one.
 - No notification while the app is closed. New replies and task results wait in the "What is new" list.
 - No plain `http://` to any other computer, and no "trust any certificate" switch. Only a model app on the phone itself (`127.0.0.1`) can use `http://`, with a warning, or a certificate of its own that you trust by its fingerprint.
 - It does not talk to Agent Zero without the plugin, and it does not change any of Agent Zero's own files.
-- One server at a time.
+- One Agent Zero server at a time.
 
 ## Privacy
 
 - **HTTPS only.** Cleartext traffic is off in the app's network rules, except to the phone itself (`127.0.0.1`). A release build trusts only the phone's system certificates, plus the one certificate of a model app on the phone that you trust yourself.
-- **The key stays on the phone.** Pairing gives the phone its own key. The phone keeps the server address and that key sealed with a key from Android's Keystore. They are left out of cloud backups and device transfers. The plugin stores only a SHA-256 of the key.
-- **No tracking.** The app sends nothing to anyone but your own Agent Zero and the SSH host you set.
-- **Permissions:** the camera (to scan the pairing QR code) and the microphone (voice messages). The app asks for each one the first time you use that feature. Attachments and the profile photo use Android's own picker, so the app gets only the file you pick.
+- **Your keys stay on the phone.** Pairing gives the phone its own key; the plugin stores only a SHA-256 of it. The phone keeps that key, the server address, and A0 Lite's model key or ChatGPT sign-in sealed with a key from Android's Keystore. They are left out of cloud backups and device transfers.- **No tracking.** There is no telemetry, and nothing goes to the maker of A0 Pocket.
+- **With Agent Zero on your server,** your messages and files go to your own server only. Your server then talks to the models you set up there.
+- **With A0 Lite,** your messages, the files you add and the output of commands go to the model provider you chose. With a model on the phone, your messages stay on the phone. A command that the agent runs can also reach a website.
+- **Voice notes in A0 Lite** go to Gemini as sound, or to OpenAI to be written out if you use an OpenAI API key. With any other model, your phone's own speech service writes them out; on some phones that service sends the sound to its maker.
+- **The model on the phone** is downloaded from Hugging Face, when you ask for it.
+- **Permissions:** the camera (the pairing QR code, photos and videos), the microphone (voice messages and the sound of videos) and notifications (while a voice note records or A0 Lite works). The app asks for each one the first time you use that feature. Attachments and the profile photo use Android's own picker, so the app gets only the file you pick.
 
 ## Build from source
 
@@ -69,7 +98,7 @@ cd a0-pocket-android
 ./gradlew testDebugUnitTest      # the unit tests
 ```
 
-Every dependency is checked against `gradle/verification-metadata.xml`; a download with a different checksum stops the build. `BUILD_GATE.md` says what runs before a commit and before a release.
+Every dependency is checked against `gradle/verification-metadata.xml`; a download with a different checksum stops the build. The build also downloads Python for Android, A0 Lite and llama.cpp, each pinned by version and SHA-256 in `app/build.gradle.kts`. `BUILD_GATE.md` says what runs before a commit and before a release.
 
 ## License
 
