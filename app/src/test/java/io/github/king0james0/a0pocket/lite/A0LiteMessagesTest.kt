@@ -59,6 +59,30 @@ class A0LiteMessagesTest {
         assertEquals(listOf(listOf(cat), listOf(cat), emptyList()), m.map { it.attachments })
     }
 
+    /** M2: a message with files, as LiteFiles.message writes it and pocket.py sends it, comes back as words and files. */
+    @Test fun theUsersFilesShowAsFilesNotAsWords() {
+        val given = "/data/data/app/files/work/uploads/cat.png"
+        val names = listOf("uploads/cat.png", "uploads/my notes-2.txt")
+        val both = LiteFiles.message("what is this?", names)
+        assertEquals("what is this?\n\nFiles: uploads/cat.png, uploads/my notes-2.txt", both)
+        val m = A0Lite.messages(listOf(
+            user(words(both.replace("\n", "\\n")) + ", " + image(given)), says("A cat."),
+            """{"role": "user", "content": "Files: uploads/a.pdf"}""",                                  // files alone, no picture: plain text
+            """{"role": "user", "content": "The line is\nFiles: uploads/a.pdf"}"""))                    // CONTROL: the user's own words
+        assertEquals(listOf("what is this?", "A cat.", "", "The line is\nFiles: uploads/a.pdf"), m.map { it.content })
+        assertEquals(listOf(names, emptyList(), listOf("uploads/a.pdf"), emptyList()), m.map { it.attachments })
+        assertEquals("CONTROL: no files, no line", "hi", LiteFiles.message("hi", emptyList()))
+    }
+
+    /** "Send now": the picture comes alone behind the tools' results, then the words with A0 Lite's note behind them. */
+    @Test fun aMessageThatJoinedARunningTurnShowsAsTheUserWroteIt() {
+        val note = "\\n\\n[user sent this while you work: answer it or take it into account, then continue the work until done; stop only when asked]"
+        val m = A0Lite.messages(listOf(user(words("go")), says("Step one."), user(image("/data/data/app/files/work/uploads/cat.png")),
+            """{"role": "user", "content": "and this\n\nFiles: uploads/cat.png$note"}""".replace("this\n\nF", "this\\n\\nF"), says("Seen.")))
+        assertEquals(listOf("user" to "go", "assistant" to "Step one.", "user" to "and this", "assistant" to "Seen."), m.map { it.role to it.content })
+        assertEquals(listOf(emptyList(), emptyList(), listOf("uploads/cat.png"), emptyList()), m.map { it.attachments })
+    }
+
     @Test fun theUsersOwnWordsAreNeverTakenForAPicture() {                  // CONTROL
         val m = A0Lite.messages(listOf(user(words("Image of a cat:") + ", " + image(cat)), user(words("Image x.png:")), """{"role": "user", "content": "Image y.png:"}"""))
         assertEquals(listOf("Image of a cat:", "Image x.png:", "Image y.png:"), m.map { it.content })

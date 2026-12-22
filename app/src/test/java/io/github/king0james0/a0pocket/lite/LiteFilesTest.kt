@@ -27,6 +27,19 @@ class LiteFilesTest {
         assertEquals(up, find("/data/data/io.example.app/files/a0lite/chats/abc/uploads/1.png"))
     }
 
+    /** M2: a given file never replaces another, never leaves the folder, and its name cannot break the message's file line. */
+    @Test fun aGivenFileGetsAFreeAndSafeName() {
+        val uploads = File(work, "uploads").apply { mkdirs() }
+        fun place(name: String) = LiteFiles.place(uploads, name).also { it.writeText("x") }.name
+        assertEquals(listOf("cat.png", "cat-2.png", "cat-3.png"), List(3) { place("cat.png") })
+        assertEquals(listOf("notes", "notes-2"), List(2) { place("notes") })
+        assertEquals("_.._shared_prefs_x.xml", place("../../shared_prefs/x.xml"))
+        assertEquals("a_ b_c.txt", place("a, b\nc.txt"))
+        assertEquals("r\u00e9sum\u00e9 (1).pdf", place("r\u00e9sum\u00e9 (1).pdf"))
+        assertEquals("file", place("..."))
+        assertEquals("a long name keeps its ending", true, place("x".repeat(300) + ".jpg").let { it.length == 100 && it.endsWith(".jpg") })
+    }
+
     @Test fun aFileAnywhereElseIsRefused() {
         val outside = "This file is outside A0 Lite's work folder."
         File(data, "files/a0lite/chats/other").mkdirs()

@@ -106,27 +106,35 @@ object A0Lite {
             if (role != "user" && role != "assistant") continue
             val said = said(role, m["content"])
             when {
-                role == "user" && said.text.isBlank() -> seen += said.pictures
+                role == "user" && said.files.isNotEmpty() -> rows += said
+                // the user's own picture, sent into a running turn, shows with the message behind it
+                role == "user" && said.text.isBlank() -> seen += said.pictures.filterNot { "/work/uploads/" in it }
                 role == "user" && said.text == UNSEEN -> rows += said.copy(role = "assistant")
                 role == "user" -> rows += said
                 said.text.isNotBlank() -> { rows += said.copy(pictures = seen.toList()); seen.clear() }
             }
         }
         if (seen.isNotEmpty()) rows += Said("assistant", "", seen)
-        return rows.mapIndexed { i, r -> PocketMessage(i + 1, "${i + 1}", r.role, r.text, time, true, r.pictures.distinct()) }
+        return rows.mapIndexed { i, r ->
+            // a picture the user gave is in the message twice: as a file and as a picture (LiteFiles.message, pocket.py)
+            val pictures = r.pictures.filter { p -> r.files.none { p.endsWith("/$it") } }
+            PocketMessage(i + 1, "${i + 1}", r.role, r.text, time, true, r.files + pictures.distinct())
+        }
     }
 
-    private data class Said(val role: String, val text: String, val pictures: List<String>)
+    private data class Said(val role: String, val text: String, val pictures: List<String>, val files: List<String> = emptyList())
 
+    /** What A0 Lite puts behind a message that joined a running turn (prompts/steer.md). */
+    private val STEERED = Regex("\n\n\\[user sent this while you work:[^\n]*]$")
     private val PICTURE = Regex("^Image (.+):$")
     /** What A0 Lite puts in a picture's place when the model refused it (plugins/a0lite/image/extensions/refused.py). */
     private const val REFUSED = "[An image was here."
     const val UNSEEN = "The model could not see this picture."
 
     private fun said(role: String, content: kotlinx.serialization.json.JsonElement?): Said {
-        if (content !is JsonArray) return Said(role, (content as? JsonPrimitive)?.contentOrNull.orEmpty(), emptyList())
-        val parts = content.mapNotNull { it as? JsonObject }
+        val parts = (content as? JsonArray)?.mapNotNull { it as? JsonObject } ?: listOf(JsonObject(mapOf("text" to (content ?: JsonPrimitive("")))))
         val pictures = mutableListOf<String>()
+        val files = mutableListOf<String>()
         val words = mutableListOf<String>()
         parts.forEachIndexed { i, part ->
             val text = part.str("text") ?: return@forEachIndexed
@@ -135,9 +143,10 @@ object A0Lite {
                 ?.takeIf { next?.str("type") == "image_url" || next?.str("text")?.startsWith(REFUSED) == true }
             if (path != null) pictures += path
             else if (text.startsWith(REFUSED)) words += UNSEEN
-            else if (!NOTE.containsMatchIn(text)) words += text
+            else if (role == "user" && !NOTE.containsMatchIn(text)) LiteFiles.split(text.replace(STEERED, "")).let { (own, given) -> words += own; files += given }
+            else if (role != "user") words += text
         }
-        return Said(role, words.distinct().joinToString("\n"), pictures)
+        return Said(role, words.filter { it.isNotEmpty() }.distinct().joinToString("\n"), pictures, files)
     }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull

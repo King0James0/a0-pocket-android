@@ -48,6 +48,8 @@ class StubModel(private val delayMs: Long = 0) {
     /** Every request's path and headers, and every POST's path and body. */
     val heads = CopyOnWriteArrayList<Pair<String, Map<String, String>>>()
     val bodies = CopyOnWriteArrayList<Pair<String, JsonObject>>()
+    /** M3: a model that refuses every request that holds a picture. */
+    @Volatile var blind = false
     val caPem: String
     val port: Int
     private val server: ServerSocket
@@ -103,6 +105,7 @@ class StubModel(private val delayMs: Long = 0) {
         val text = (last["content"] as? JsonPrimitive)?.contentOrNull ?: last["content"].toString()
         requests += Seen(headers["authorization"], messages.size, role)
         Thread.sleep(delayMs)
+        if (blind && "image_url" in String(body)) return send(out, "400 Bad Request", "application/json", """{"error":{"message":"the stub takes no pictures"}}""")
         if (role == "user" && "fail" in text) return send(out, "400 Bad Request", "application/json", """{"error":{"message":"the stub refused this"}}""")
         out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
         fun event(e: JsonObject) { out.write("data: $e\n\n".toByteArray()); out.flush() }
@@ -111,6 +114,7 @@ class StubModel(private val delayMs: Long = 0) {
             role == "user" && "slow" in text -> for (i in 0 until 40) { piece("slow$i "); Thread.sleep(250) }
             role == "user" && "image_url" in text ->
                 piece(if (messages.getOrNull(messages.size - 2)?.jsonObject?.get("role") == JsonPrimitive("tool")) CAT_REPLY else "I see a picture.")
+            role == "user" && ("[An image was here" in text || "Files: uploads/" in text) -> piece("I see no picture.")
             role == "user" -> event(buildJsonObject {
                 putJsonArray("choices") { addJsonObject { putJsonObject("delta") { putJsonArray("tool_calls") { addJsonObject {
                     put("index", 0); put("id", "call_${requests.size}"); put("type", "function")

@@ -70,12 +70,11 @@ typealias SendAction = suspend (text: String, files: List<Picked>, context: Cont
  */
 @Composable
 fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: SendAction, onSteer: SendAction?,
-             uploading: ChatsHub.Upload? = null, files: Boolean = true) {
+             uploading: ChatsHub.Upload? = null) {
     val c = LocalPocket.current
     val context = LocalContext.current
     val key = contextId.orEmpty()
     var text by rememberSaveable(key) { mutableStateOf(ConfigManager.getDraft(key)) }
-    val takesFiles = files
     val files = remember(key) { mutableStateListOf<Picked>() }
     val scope = rememberCoroutineScope()
     // B6: the recording runs in VoiceService, so it goes on with the app minimized or the screen locked
@@ -151,21 +150,19 @@ fun Composer(contextId: String?, running: Boolean, paused: Boolean, onSend: Send
                 focusedContainerColor = c.cardTop, unfocusedContainerColor = c.cardTop),
         )
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (takesFiles) {                    // R3: A0 Lite takes no files, so its chats offer none (James's phone, 2026-12-21)
-                AddMenu(
-                    onPhoto = { still.launch(Manifest.permission.CAMERA) },
-                    onVideo = { camera.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) },
-                    onPhotos = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                    onFiles = { pick.launch("*/*") },
-                )
-                IconButton(onClick = {
-                    if (!recording) mic.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
-                    else VoiceNote.stop()
-                }) {
-                    Icon(if (recording) Icons.Outlined.Stop else Icons.Outlined.Mic,
-                        contentDescription = if (recording) "Stop recording" else "Record a voice note",
-                        tint = if (recording) c.danger else c.accent)
-                }
+            AddMenu(
+                onPhoto = { still.launch(Manifest.permission.CAMERA) },
+                onVideo = { camera.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)) },
+                onPhotos = { gallery.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+                onFiles = { pick.launch("*/*") },
+            )
+            IconButton(onClick = {
+                if (!recording) mic.launch(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS))
+                else VoiceNote.stop()
+            }) {
+                Icon(if (recording) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                    contentDescription = if (recording) "Stop recording" else "Record a voice note",
+                    tint = if (recording) c.danger else c.accent)
             }
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -40,7 +40,9 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import java.io.File
 import java.io.OutputStream
 import java.time.Instant
@@ -71,6 +73,10 @@ object LiteLink {
     val usage: StateFlow<LiteUsage?> = _usage
     private val totals by lazy { app.getSharedPreferences("a0lite_usage", Context.MODE_PRIVATE) }
     private val errors = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private const val WAITS = "It keeps trying. Stop ends the turn."
+    /** M3: the model refused the pictures; A0 Lite takes them out and asks again, so the reply still comes. */
+    const val BLIND = "This model cannot see pictures. Pick a model that can, in Settings, Model for A0 Lite."
 
     /** E1: the last thing that went wrong in this chat. A new chat fails before its screen reads it, so the sentence is kept here. */
     fun error(chat: String): String? = errors[chat]
@@ -141,7 +147,8 @@ object LiteLink {
         }
     }
 
-    fun send(text: String) = write(line("send", text))
+    /** M2: [pictures] go to the model with the text: each picture's file, and the file to read it from (LiteFiles.forModel). */
+    fun send(text: String, pictures: List<Pair<File, File>> = emptyList(), now: Boolean = false) = write(line(if (now) "now" else "send", text, pictures))
 
     fun stop() = write(line("stop"))
 
@@ -199,7 +206,8 @@ object LiteLink {
     fun chats(): List<PocketChat> = A0Lite.chats(app).listFiles().orEmpty().filter { File(it, "meta.json").isFile }.map { dir ->
         val meta = runCatching { Json.parseToJsonElement(File(dir, "meta.json").readText()).jsonObject }.getOrNull()
         val file = File(dir, "messages.jsonl")
-        val first = if (file.isFile) A0Lite.messages(file.readLines()).firstOrNull { it.role == "user" }?.content.orEmpty() else ""
+        val first = (if (file.isFile) A0Lite.messages(file.readLines()).firstOrNull { it.role == "user" } else null)
+            ?.let { it.content.ifEmpty { it.attachments.firstOrNull()?.substringAfterLast('/') } }.orEmpty()
         PocketChat(dir.name, name = (meta?.str("title") ?: first).lineSequence().firstOrNull().orEmpty().take(60),
             createdAt = meta?.str("created").orEmpty(),
             lastMessage = Instant.ofEpochMilli(maxOf(dir.lastModified(), file.lastModified())).atOffset(ZoneOffset.UTC).toString(),
@@ -253,8 +261,9 @@ object LiteLink {
     }
 
     /** Each message carries the command mode, so a new `:a0lite` process starts with the user's mode (L8). */
-    private fun line(action: String, text: String? = null) = (buildJsonObject {
+    private fun line(action: String, text: String? = null, pictures: List<Pair<File, File>> = emptyList()) = (buildJsonObject {
         put("type", "pocket"); put("action", action); text?.let { put("text", it) }; put("mode", ConfigManager.commandMode.wire)
+        if (pictures.isNotEmpty()) putJsonArray("pictures") { pictures.forEach { (file, data) -> addJsonObject { put("path", file.path); put("data", data.path) } } }
     }.toString() + "\n").toByteArray()
 
     private fun notStarted() = PocketApiException(0, "a0lite_start", "A0 Lite did not start. The app's log has the reason.")
@@ -277,8 +286,9 @@ object LiteLink {
             })
             fun note(sentence: String) { errors[id] = sentence; store.note(id, sentence) }
             val text = e.str("text").orEmpty()
-            // a turn that starts, ends or gets the model's answer clears the last sentence; a failed turn's own comes after its end
-            if (e.str("event") in setOf("busy", "count")) errors.remove(id)
+            // a new turn clears the last sentence; the end of the wait for a model (its answer, or the turn's end) clears that one
+            val starts = (e["running"] as? JsonPrimitive)?.booleanOrNull == true
+            if (e.str("event") == "busy" && starts || e.str("event") in setOf("busy", "count") && errors[id]?.endsWith(WAITS) == true) errors.remove(id)
             when (e.str("event")) {
                 "delta" -> {
                     val no = live ?: ((store.view(id).value.messages.filter { it.final }.maxOfOrNull { it.no } ?: 0) + 1).also { live = it }
@@ -286,9 +296,13 @@ object LiteLink {
                 }
                 "state" -> if (text.isNotBlank()) event("activity", "heading" to text)
                 "tool" -> event("activity", "heading" to A0LiteService.RUNNING)
-                "busy" -> event("state", "running" to (e["running"] as? JsonPrimitive)?.booleanOrNull.let { it == true })
+                "joins" -> LiteFiles.split(text).let { (words, files) ->
+                    event("activity", "heading" to "Goes in after this step: ${words.ifEmpty { files.joinToString { it.substringAfterLast('/') } }.take(80)}")
+                }
+                "busy" -> event("state", "running" to starts)
                 "error" -> note(text)
-                "waiting" -> note("A0 Lite cannot reach the model ($text). It keeps trying. Stop ends the turn.")
+                "waiting" -> note("A0 Lite cannot reach the model ($text). $WAITS")
+                "blind" -> note(BLIND)
                 "gone" -> { event("state", "running" to false); note("A0 Lite stopped. Send a message to start it again.") }
             }
             if (e.str("event") in setOf("state", "result", "say", "busy")) {
@@ -302,7 +316,6 @@ object LiteLink {
 /** The chat store's calls for A0 Lite's chats (ChatStore); the history is read from the chat's own files. */
 object LiteBackend : ChatBackend {
     private lateinit var app: Context
-    val noFiles = PocketApiException(0, "not_supported", "A0 Lite on the phone cannot take files yet. Send the text alone.")
 
     fun init(context: Context) { app = context.applicationContext }
 
@@ -315,15 +328,18 @@ object LiteBackend : ChatBackend {
             running = LiteLink.chat == contextId && LiteLink.running, paused = false, error = LiteLink.error(contextId))
     }
 
-    override suspend fun send(contextId: String?, text: String, attachments: List<String>): PocketSent {
-        if (attachments.isNotEmpty()) throw noFiles
-        val id = LiteLink.open(contextId)
-        LiteLink.send(text)
-        return PocketSent(true, id, "", created = contextId == null)
-    }
+    /** M2: [attachments] are the files' paths from the work folder (LiteFiles.add); a picture also goes to the model as one. */
+    override suspend fun send(contextId: String?, text: String, attachments: List<String>): PocketSent = say(contextId, text, attachments, now = false)
 
-    override suspend fun intervene(contextId: String, text: String, attachments: List<String>): PocketSent =
-        throw PocketApiException(0, "not_supported", "A0 Lite takes one message at a time. Send it when this turn ends, or press Stop.")
+    /** "Send now": A0 Lite's own steering; the message joins the running turn behind its next step and stops nothing. */
+    override suspend fun intervene(contextId: String, text: String, attachments: List<String>): PocketSent = say(contextId, text, attachments, now = true)
+
+    private suspend fun say(contextId: String?, text: String, attachments: List<String>, now: Boolean) = withContext(Dispatchers.IO) {
+        val pictures = attachments.map { File(A0Lite.work(app), it) }.mapNotNull { f -> LiteFiles.forModel(app, f)?.let { f to it } }
+        val id = LiteLink.open(contextId)
+        LiteLink.send(LiteFiles.message(text, attachments), pictures, now)
+        PocketSent(true, id, "", created = contextId == null)
+    }
 
     override suspend fun pause(contextId: String, paused: Boolean) =
         throw PocketApiException(0, "not_supported", "A0 Lite cannot pause a turn. Stop ends it.")

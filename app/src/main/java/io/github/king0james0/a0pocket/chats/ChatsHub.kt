@@ -132,7 +132,7 @@ object ChatsHub {
      */
     suspend fun firstSend(context: Context, text: String, files: List<Picked>): String? = try {
         val id = if (ConfigManager.liteMode) {
-            LiteBackend.send(null, text, files.map { it.name }).contextId
+            LiteBackend.send(null, text, upload(context, "", files)).contextId
         } else if (files.isEmpty()) {
             api().chatSend(null, text).contextId
         } else {
@@ -202,12 +202,13 @@ object ChatsHub {
      * moves into the download cache when it is sent; a picked file is played from where it is, while the app runs.
      */
     fun localCopy(context: Context, contextId: String, name: String): android.net.Uri? =
-        downloaded(context, contextId, name).takeIf { it.length() > 0 }?.let(android.net.Uri::fromFile)
+        if (ConfigManager.liteMode) null else downloaded(context, contextId, name).takeIf { it.length() > 0 }?.let(android.net.Uri::fromFile)
             ?: local["$contextId/$name"]
 
     suspend fun upload(context: Context, contextId: String, files: List<Picked>, key: String = contextId): List<String> = files.map { f ->
-        if (ConfigManager.liteMode) throw LiteBackend.noFiles
         val app = context.applicationContext
+        if (ConfigManager.liteMode)                                       // M2: into A0 Lite's work folder, on this phone
+            return@map LiteFiles.add(app, f) { got, total -> _uploads.value = _uploads.value + (key to Upload(f.name, got, total)) }
         val r = app.contentResolver
         val unreadable = PocketApiException(0, "bad_attachment", "This file cannot be read.")
         var copy: File? = null
@@ -256,7 +257,8 @@ object ChatsHub {
     /** A video's first-frame picture ([VideoStill]), or null: the video itself is not downloaded for it. */
     suspend fun still(context: Context, contextId: String, name: String): File? = withContext(Dispatchers.IO) {
         runCatching {
-            VideoStill.get(context, contextId, name, downloaded(context, contextId, name), http) {
+            val full = if (ConfigManager.liteMode) liteFile(context, name) else downloaded(context, contextId, name)
+            VideoStill.get(context, contextId, name, full, http) {
                 api().attachmentRequest(contextId, name)
             }
         }.getOrNull()
@@ -266,11 +268,11 @@ object ChatsHub {
      * Fetches one attachment into the shared cache folder and returns the file (for a picture, a sound or Open).
      * The bytes go to a `.part` file that is renamed when complete, and a second fetch of the same file waits for
      * the first: before, a tap on Play during the video bubble's own fetch got the half-written file (MEASURED on
-     * the emulator with a 282 MB video: the player's FileDataSourceException).
+     * the emulator with a 282 MB video: the player's FileDataSourceException). In A0 Lite mode the phone's own file.
      */
     suspend fun fetch(context: Context, contextId: String, name: String,
                       progress: (got: Long, total: Long) -> Unit = { _, _ -> }): File =
-        download(downloaded(context, contextId, name), { api().attachmentRequest(contextId, name) }, progress) { r ->
+        if (ConfigManager.liteMode) withContext(Dispatchers.IO) { liteFile(context, name) } else download(downloaded(context, contextId, name), { api().attachmentRequest(contextId, name) }, progress) { r ->
             if (r.code == 404) PocketApiException(404, "not_found", "This file is no longer on the server.")  // B17
             else PocketApiException(r.code, "http_${r.code}", "The server answered ${r.code}.")
         }

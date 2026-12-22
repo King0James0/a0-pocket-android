@@ -229,7 +229,7 @@ private fun Video(contextId: String, name: String) {
             if (s != null) AsyncImage(model = s, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             else Column(Modifier.align(Alignment.TopStart).padding(12.dp), horizontalAlignment = Alignment.Start) {
                 Icon(Icons.Outlined.Videocam, contentDescription = null, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(28.dp))
-                Text(name.substringAfter('_'), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
+                Text(shownName(name), style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1)
             }
             Icon(Icons.Outlined.PlayCircle, contentDescription = "Play the video", tint = Color.White, modifier = Modifier.size(56.dp))
             loading?.let {
@@ -259,9 +259,12 @@ private fun FileChip(contextId: String, name: String, onAccent: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(Icons.Outlined.Description, contentDescription = null, tint = if (onAccent) c.onAccent else c.accent)
-        Text(name.substringAfter('_'), style = MaterialTheme.typography.labelMedium, color = if (onAccent) c.onAccent else c.text)
+        Text(shownName(name), style = MaterialTheme.typography.labelMedium, color = if (onAccent) c.onAccent else c.text)
     }
 }
+
+/** The server puts a mark and "_" before an attachment's name; A0 Lite's attachments are paths in its work folder. */
+private fun shownName(name: String) = if (ConfigManager.liteMode) ServerLinks.name(name) else name.substringAfter('_')
 
 /**
  * B4: an `img://` picture Agent Zero names in a reply, through `files_get`; a refusal shows the route's sentence. P2: a
@@ -288,7 +291,8 @@ private fun ServerPicture(path: String, onAccent: Boolean = false) {
             if (open) PictureViewer(b) { open = false }
         }
         failed != null -> Text("${ServerLinks.name(path)}: $failed", style = MaterialTheme.typography.labelMedium, color = if (onAccent) c.onAccent else c.textSecondary)
-        else -> Box(Modifier.size(160.dp).clip(RoundedCornerShape(PocketSize.control)).background(c.fill))
+        // as big as the picture can get: one that grew after the list had scrolled hid the reply under it
+        else -> Box(Modifier.fillMaxWidth().height(240.dp).clip(RoundedCornerShape(PocketSize.control)).background(c.fill))
     }
 }
 

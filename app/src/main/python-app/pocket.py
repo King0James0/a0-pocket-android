@@ -13,10 +13,11 @@ import asyncio
 import importlib
 import itertools
 import os
+from pathlib import Path
 
 from core import kernel, paths, ui
 from core.extensions import Call, after, before
-from extensions import chat
+from extensions import agent, chat, paste, steer
 from extensions.tools import Result
 
 SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these never reaches the shell
@@ -26,7 +27,9 @@ DENIED = "The user said no to this command. It did not run. Do not run it again 
 PLANNED = "Plan only is on: this command did not run, and no command will. Say what you would run and why."
 HTTP = ("This address starts with http://. A0 Pocket needs https://. "  # the app's LiteModel.HTTP_REFUSED, word for word
         "Put your model server behind HTTPS: Tailscale's HTTPS, or a reverse proxy that has a certificate.")
-UNSET_MODEL = "No model is set. Open Settings, then \"Model for A0 Lite\", and choose one."
+REFUSED = "The model refused the images of this conversation"  # A0 Lite's plugins/a0lite/image/extensions/refused.py
+PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+UNSET_MODEL ="No model is set. Open Settings, then \"Model for A0 Lite\", and choose one."
 
 HOOKS: list[str] = []  # every A0 Lite function this file hooks; `missing()` checks each against the pinned release
 listener = None  # how to answer the app's open connection
@@ -106,17 +109,53 @@ async def receive(call: Call) -> None:
         _, future = asks.get(message.get("id"), ("", None))
         if future and not future.done():
             future.set_result(message.get("allow") is True)
-    elif action == "send":  # always a message to the agent: a text that starts with "/" is not an A0 Lite command here
-        try:
-            await (await kernel.answer(str(message.get("text", ""))))
-        except asyncio.CancelledError:
-            pass
-        except Exception as e:
-            ui.fail(e)
+    elif action == "now" and kernel.busy():  # it joins the running turn behind its next step, and stops nothing
+        show(message)
+        steer.add(str(message.get("text", "")))
+        emit("joins", text=str(message.get("text", "")))
+    elif action in ("send", "now"):
+        await agent.ready()  # a picture attached while a turn runs would join that turn
+        show(message)
+        await answer(str(message.get("text", "")))
     elif action == "stop" and kernel.busy():
         kernel.turn.cancel()
     elif action == "token" and message.get("token"):  # L6: the app renewed the ChatGPT access token (an hour each)
         os.environ[CHATGPT] = str(message["token"])  # its name holds KEY: never in the shell (android_shell)
+
+
+def show(message: dict) -> None:
+    """M2: the user's pictures go to the model as A0 Lite's own `image` command sends one. `data` is the file to read:
+    the picture itself, or the app's smaller copy, which is then no longer needed (LiteFiles.forModel)."""
+    for picture in message.get("pictures", []):
+        path, data = Path(picture["path"]), Path(picture["data"])
+        agent.attach({"type": "text", "text": f"Image {path}:"})
+        agent.attach(paste.picture(PICTURES[data.suffix.lower()], data.read_bytes()))
+        if data != path:
+            data.unlink()
+
+
+async def answer(text: str) -> None:
+    """Always a message to the agent: a text that starts with "/" is not an A0 Lite command here."""
+    try:
+        await (await kernel.answer(text))
+    except asyncio.CancelledError:
+        pass
+    except Exception as e:
+        ui.fail(e)
+
+
+@on(before, "extensions.steer.send")
+async def follow(call: Call) -> None:
+    """A message that came too late to join its turn gets one of its own; here its error reaches the app too."""
+    await answer(call.args[0])
+    call.result = None
+
+
+@on(before, "core.ui.write")
+def wrote(call: Call) -> None:
+    """M3: A0 Lite tells its terminal that the model refused the pictures; the app has its own sentence for it."""
+    if call.args and str(call.args[0]).startswith(REFUSED):
+        emit("blind")
 
 
 @on(before, "extensions.agent.turn")
@@ -149,6 +188,8 @@ async def gate(call: Call) -> None:
 @on(after, "extensions.agent.turn")
 def ended(call: Call) -> None:
     emit("busy", running=False, stopped=isinstance(call.exception, asyncio.CancelledError))
+    if call.exception and steer.waiting:  # A0 Lite sends these only behind a turn that ended well
+        chat.start(steer.send("\n\n".join(steer.take(steer.waiting))), turn=True)
 
 
 @on(after, "extensions.agent.state")
