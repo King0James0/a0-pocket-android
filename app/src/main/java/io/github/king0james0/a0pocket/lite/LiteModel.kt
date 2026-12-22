@@ -230,10 +230,8 @@ object LiteModel {
             if (c.kind == Kind.GEMINI) put("api", JsonPrimitive("google"))
             if (c.kind == Kind.CHATGPT) { put("title", JsonPrimitive("ChatGPT plan")); put("api", JsonPrimitive("chatgpt")) }
         }
-        // A0 Lite shortens a chat at 150,000 tokens; the phone model holds far fewer
-        val context = if (c.kind != Kind.PHONE) emptyMap() else
-            mapOf("context" to buildJsonObject { put("compact", PhoneModel.CONTEXT * 6 / 10); put("limit", PhoneModel.CONTEXT * 9 / 10) })
-        return JsonObject(config - "context" + context + mapOf(
+        // "context": an older version set A0 Lite's own limits here for the phone model; pocket.py's `fitted` cuts for it now
+        return JsonObject(config - "context" + mapOf(
             "provider" to JsonPrimitive(c.kind.id),
             "model" to JsonPrimitive(c.model),
             "providers" to JsonObject(providers + (c.kind.id to JsonObject(mine))),

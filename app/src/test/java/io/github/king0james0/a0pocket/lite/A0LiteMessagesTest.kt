@@ -74,6 +74,33 @@ class A0LiteMessagesTest {
         assertEquals("CONTROL: no files, no line", "hi", LiteFiles.message("hi", emptyList()))
     }
 
+    /** James's phone, 2026-12-22: a chat that A0 Lite had shortened showed the summary as his own words and lost the rest. */
+    @Test fun aShortenedChatStaysWholeOnTheScreen() {
+        val dir = java.nio.file.Files.createTempDirectory("chat").toFile()
+        val system = """{"role": "system", "content": "You are A0 Lite."}"""
+        fun asks(text: String) = """{"role": "user", "content": "$text"}"""
+        fun summary(n: Int) = asks("Summary of our conversation so far:\\n\\n## Goal $n")
+        fun file(name: String, vararg lines: String) = java.io.File(dir, name).writeText(lines.joinToString("\n", postfix = "\n"))
+        fun shown() = A0Lite.messages(A0Lite.lines(dir)).map { it.content }
+        try {
+            assertEquals("a chat with no file yet", emptyList<String>(), shown())
+            file("messages.jsonl", system, asks("one"), says("1"))
+            assertEquals("CONTROL: a chat that was never shortened", listOf("one", "1"), shown())
+            file("messages.1.jsonl", system, asks("one"), says("1"))                           // shortened in the middle of a turn
+            val going = asks("conversation was compacted mid-task: continue the work from the summary, don't restart or re-ask")
+            file("messages.jsonl", system, summary(1), going, says("2"), asks("three"))
+            assertEquals(listOf("one", "1", "2", "three"), shown())
+            file("messages.2.jsonl", system, summary(1), going, says("2"), asks("three"))      // a refused picture: a copy, all stays
+            file("messages.jsonl", system, summary(1), going, says("2"), asks("three"), says("3"))
+            assertEquals(listOf("one", "1", "2", "three", "3"), shown())
+            file("messages.10.jsonl", system, summary(1), going, says("2"), asks("three"), says("3"))      // shortened again
+            file("messages.jsonl", system, summary(2), asks("four"))
+            assertEquals(listOf("one", "1", "2", "three", "3", "four"), shown())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test fun theUsersOwnWordsAreNeverTakenForAPicture() {                  // CONTROL
         val m = A0Lite.messages(listOf(user(words("Image of a cat:") + ", " + image(cat)), user(words("Image x.png:")), """{"role": "user", "content": "Image y.png:"}"""))
         assertEquals(listOf("Image of a cat:", "Image x.png:", "Image y.png:"), m.map { it.content })

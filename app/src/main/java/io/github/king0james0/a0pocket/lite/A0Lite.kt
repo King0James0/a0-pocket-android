@@ -43,7 +43,7 @@ object A0Lite {
     const val TEST_CA = "a0lite-test-ca.pem"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
     /** The bridge; OpenAI's Responses API (P-1 = A); web search at OpenAI, Anthropic and Google (S1-S3); web pages (0.3.2). */
-    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py")
+    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py", "short.py")
 
     fun home(context: Context) = File(context.filesDir, "a0lite")       // A0LITE_HOME: chats, config, the session socket
     fun work(context: Context) = File(context.filesDir, "work")         // the folder the agent works in
@@ -64,7 +64,7 @@ object A0Lite {
         var config = runCatching { Json.parseToJsonElement(file.readText()).jsonObject }.getOrDefault(JsonObject(emptyMap()))
         if (LiteModel.saved.value == null) config = LiteModel.without(config)
         LiteModel.saved.value?.let { kept -> if (kept.kind == LiteModel.Kind.PHONE) PhoneModel.start(context, kept) else kept }?.let {
-            if (it.kind == LiteModel.Kind.PHONE) Os.setenv("A0POCKET_PHONE_MODEL", "1", true)
+            if (it.kind == LiteModel.Kind.PHONE) Os.setenv("A0POCKET_PHONE_MODEL", "${PhoneModel.CONTEXT}", true)
             config = LiteModel.configure(config, it)
             val key = if (it.kind == LiteModel.Kind.CHATGPT) ChatGpt.account.value?.access.orEmpty() else it.key   // L6: the app renews it (LiteLink)
             Os.setenv(it.kind.variable, key, true)
@@ -88,8 +88,31 @@ object A0Lite {
     fun args(python: File, chat: String?): List<String> =
         listOf(File(python, "app/a0lite/__main__.py").path, "--isolated") + (chat?.let { listOf("resume", it) } ?: emptyList())
 
+    private const val SUMMARY = "Summary of our conversation so far:"   // a0lite/prompts/compaction-summary.md
+    private val OLDER = Regex("""messages\.(\d+)\.jsonl""")
+
     /** A0 Lite's own notes, which it puts behind the user's words (a0lite/extensions/agent.py CHANGED, GONE, `note`). */
-    private val NOTE = Regex("""^(The <[^>]+> section of your system prompt (changed|no longer applies)|The user ran `)""")
+    private val NOTE = Regex("""^(The <[^>]+> section of your system prompt (changed|no longer applies)|The user ran `|""" +
+        SUMMARY + """|conversation was compacted mid-task: )""")
+
+    /**
+     * All messages of the saved chat in [dir]. When A0 Lite shortens a long chat, `messages.jsonl` begins again with a
+     * summary and the messages so far go on in `messages.<n>.jsonl` (its agent.restart); a refused picture makes such a
+     * copy too, of messages that all stay. So: from the newest file back, each that begins otherwise than the one after it.
+     */
+    fun lines(dir: File): List<String> {
+        fun first(lines: List<String>) = lines.firstOrNull { "\"role\": \"user\"" in it }.orEmpty()
+        val old = dir.listFiles().orEmpty().mapNotNull { f -> OLDER.matchEntire(f.name)?.let { it.groupValues[1].toInt() to f } }
+            .sortedByDescending { it.first }.map { it.second }
+        var all = File(dir, "messages.jsonl").takeIf { it.isFile }?.readLines().orEmpty()
+        var begins = first(all)
+        for (file in old) {
+            if (SUMMARY !in begins) break
+            val before = file.readLines()
+            if (first(before) != begins) { all = before + all; begins = first(before) }
+        }
+        return all
+    }
 
     /**
      * A saved chat's `messages.jsonl` as the chat screen's messages: the user's own words and the replies. R8 (James,

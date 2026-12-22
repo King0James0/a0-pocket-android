@@ -55,6 +55,8 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
     val sounds = CopyOnWriteArrayList<ByteArray>()
     /** M3: a model that refuses every request that holds a picture. */
     @Volatile var blind = false
+    /** What the phone model holds, in tokens of 2 characters; a longer request is refused in llama.cpp's words. 0 = everything. */
+    @Volatile var window = 0
     val caPem: String
     val port: Int
     private val server: ServerSocket
@@ -128,6 +130,7 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
         val text = (last["content"] as? JsonPrimitive)?.contentOrNull ?: last["content"].toString()
         requests += Seen(headers["authorization"], messages.size, role)
         Thread.sleep(delayMs)
+        if (window > 0 && body.size / 2 > window) return send(out, "400 Bad Request", "application/json", """{"error":{"code":400,"message":"request (${body.size / 2} tokens) exceeds the available context size ($window tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":${body.size / 2},"n_ctx":$window}}""")
         if (blind && "image_url" in String(body)) return send(out, "400 Bad Request", "application/json", """{"error":{"message":"the stub takes no pictures"}}""")
         if (role == "user" && "fail" in text) return send(out, "400 Bad Request", "application/json", """{"error":{"message":"the stub refused this"}}""")
         out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())

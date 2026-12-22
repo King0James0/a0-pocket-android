@@ -15,6 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app", "src", "main", "python-app"))
 sys.dont_write_bytecode = True
+import short  # noqa: E402
 import web  # noqa: E402
 
 PUBLIC = "93.184.215.14"
@@ -231,6 +232,51 @@ class Searches(unittest.TestCase):
             self.assertEqual([], web.rows(site, "<div class='anomaly-modal'>Unfortunately, bots use DuckDuckGo too.</div>"))
         many = "".join(f'<div class="result"><h2><a href="https://e{i}.example/">T{i}</a></h2></div>' for i in range(20))
         self.assertEqual(web.ROWS, len(web.rows("DuckDuckGo", many)))
+
+
+class Shorter(unittest.TestCase):
+    """What the phone model gets of a chat that is too long for it (short.py)."""
+
+    def turn(self, n, size):
+        return [{"role": "user", "content": f"question {n}"}, {"role": "assistant", "content": None, "tool_calls": [{"id": f"c{n}"}]},
+                {"role": "tool", "tool_call_id": f"c{n}", "content": f"page {n} " + "x" * size}, {"role": "assistant", "content": f"answer {n}"}]
+
+    def paired(self, messages):
+        calls = {call["id"] for message in messages for call in message.get("tool_calls") or []}
+        self.assertEqual(calls, {message["tool_call_id"] for message in messages if message["role"] == "tool"}, "a result without its call")
+
+    def test_a_chat_that_fits_goes_as_it_is(self):
+        chat = [{"role": "system", "content": "S"}, *self.turn(1, 500)]
+        self.assertEqual(chat, short.cut(chat, 5000))
+
+    def test_old_pages_go_first_then_old_turns(self):
+        chat = [{"role": "system", "content": "S"}, *self.turn(1, 5000), *self.turn(2, 5000), {"role": "user", "content": "now this"}]
+        whole = [dict(message) for message in chat]
+        sent = short.cut(chat, 3000)
+        self.assertLessEqual(short.length(sent), 3000)
+        self.assertEqual(["question 1", "question 2", "now this"], [m["content"] for m in sent if m["role"] == "user"])
+        self.paired(sent)
+        self.assertEqual(whole, chat, "the chat itself stays whole")
+        sent = short.cut(chat, 700)
+        self.assertEqual(["S", "now this"], [sent[0]["content"], sent[-1]["content"]])
+        self.assertLessEqual(short.length(sent), 700)
+        self.paired(sent)
+
+    def test_new_pages_share_the_room(self):
+        calls = {"role": "assistant", "content": None, "tool_calls": [{"id": "a"}, {"id": "b"}]}
+        chat = [{"role": "system", "content": "S"}, {"role": "user", "content": "compare"}, calls,
+                *({"role": "tool", "tool_call_id": i, "content": i + "x" * 9000 + i} for i in "ab")]
+        sent = short.cut(chat, 6000)
+        self.assertLessEqual(short.length(sent), 6000)
+        first, second = sent[-2]["content"], sent[-1]["content"]
+        self.assertTrue(min(len(first), len(second)) > 1500, f"{len(first)} and {len(second)}")
+        self.assertTrue(first.startswith("a") and first.endswith("a") and short.CUT in first)
+        self.paired(sent)
+
+    def test_a_long_question_keeps_its_start_and_its_files(self):
+        chat = [{"role": "system", "content": "S"}, {"role": "user", "content": "what is this?\n\n" + "y" * 9000 + "\n\nFiles: uploads/a.pdf"}]
+        sent = short.cut(chat, 2000)[-1]["content"]
+        self.assertTrue(sent.startswith("what is this?") and sent.endswith("Files: uploads/a.pdf"))
 
 
 if __name__ == "__main__":

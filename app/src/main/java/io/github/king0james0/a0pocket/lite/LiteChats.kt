@@ -242,7 +242,7 @@ object LiteLink {
     fun chats(): List<PocketChat> = A0Lite.chats(app).listFiles().orEmpty().filter { File(it, "meta.json").isFile }.map { dir ->
         val meta = runCatching { Json.parseToJsonElement(File(dir, "meta.json").readText()).jsonObject }.getOrNull()
         val file = File(dir, "messages.jsonl")
-        val first = (if (file.isFile) A0Lite.messages(file.readLines()).firstOrNull { it.role == "user" } else null)
+        val first = A0Lite.messages(A0Lite.lines(dir)).firstOrNull { it.role == "user" }
             ?.let { it.content.ifEmpty { it.attachments.firstOrNull()?.substringAfterLast('/') } }.orEmpty()
         PocketChat(dir.name, name = (meta?.str("title") ?: first).lineSequence().firstOrNull().orEmpty().take(60),
             createdAt = meta?.str("created").orEmpty(),
@@ -361,7 +361,7 @@ object LiteBackend : ChatBackend {
         // A0 Lite saves a new chat with its first message, a moment after the send that made it: the open chat is never gone
         if (!File(dir, "meta.json").isFile && LiteLink.chat != contextId) throw PocketApiException(404, "chat_not_found", "This chat is no longer on the phone.")
         val file = File(dir, "messages.jsonl")
-        val all = if (file.isFile) A0Lite.messages(file.readLines(), file.lastModified() / 1000.0) else emptyList()
+        val all = A0Lite.messages(A0Lite.lines(dir), file.lastModified() / 1000.0)
         PocketHistory(true, contextId, all.filter { beforeNo == null || it.no < beforeNo }.takeLast(PAGE), "", 0,
             running = LiteLink.chat == contextId && LiteLink.running, paused = false, error = LiteLink.error(contextId))
     }

@@ -90,7 +90,7 @@ class A0LiteTest {
         assertEquals("A0 Lite's files are byte-equal to the pinned release", pinned, found)
         val extensions = File(A0Lite.root(app), "extensions").listFiles { f -> f.isFile }.orEmpty().map { it.name }
         assertEquals("the app's own extensions are the only files between A0 Lite and the app",
-            listOf("browse.py", "claude.py", "gemini.py", "pocket.py", "responses.py", "search.py", "web.py"), extensions.sorted())
+            listOf("browse.py", "claude.py", "gemini.py", "pocket.py", "responses.py", "search.py", "short.py", "web.py"), extensions.sorted())
         for (name in extensions) assertEquals("$name is the app's own", sha256(File(python, "app/$name")), sha256(File(A0Lite.root(app), "extensions/$name")))
     }
 
@@ -137,6 +137,32 @@ class A0LiteTest {
         assertEquals("the message goes there", early, first)
         assertTrue("the next new chat is another one", LiteLink.open(null) != first)
         LiteLink.restart()                                 // an unused chat would serve the next test with this one's model
+    }
+
+    /**
+     * James's phone, 2026-12-22: the phone model refused a chat that was too long for it, in raw JSON. A file of this test's
+     * own tells pocket.py that the stub is such a model.
+     */
+    @Test fun aSmallModelGetsWhatItCanHoldAndTheChatStaysWhole() = runBlocking {
+        val small = File(A0Lite.root(app), "extensions/zz_small.py").apply { parentFile!!.mkdirs() }
+        val long = "remember this: " + "a word or two ".repeat(700)                       // about 4,900 of the stub's tokens
+        try {
+            stub.window = 8192
+            LiteLink.restart()
+            val (_, plain) = turn(null, long + long)
+            val said = plain.first { it.str("event") == "error" }.str("text").orEmpty()
+            assertTrue("CONTROL: any other model gets it whole, and its refusal comes without JSON: $said", "exceeds the available context size" in said && "{" !in said)
+            small.writeText("from extensions import pocket\npocket.WINDOW = 8192\n")
+            LiteLink.restart()
+            val (id, _) = turn(null, long)
+            val (_, second) = turn(id, "$long again")
+            assertTrue("$second", second.any { it.str("event") == "say" } && second.none { it.str("event") == "error" })
+            val shown = LiteBackend.history(id).messages.filter { it.role == "user" }.map { it.content }
+            assertEquals("the screen keeps every word", listOf(long.trim(), "$long again"), shown.map { it.trim() })
+        } finally {
+            small.delete()
+            LiteLink.restart()
+        }
     }
 
     @Test fun anErrorComesAsASentence() = runBlocking {

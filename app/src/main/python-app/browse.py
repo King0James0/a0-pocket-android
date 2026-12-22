@@ -16,7 +16,7 @@ from extensions import agent, llm, pocket, search, tools, web
 from extensions.tools import Result
 
 SMALL = "A0POCKET_PHONE_MODEL" in os.environ  # the phone's own model: a small window (house rule 38)
-SIZE = 6_000 if SMALL else 18_000  # characters of one part; A0 Lite cuts the middle out of a result over 20,000
+SIZE = 4_000 if SMALL else 18_000  # characters of one part; A0 Lite cuts the middle out of a result over 20,000
 LITTLE = 200  # characters: less text than this on a page means that a script writes it
 FOLDER = "uploads/web"  # in the work folder: what was behind a link that is no page
 USERS = re.compile(r"(?:^|\n\n)<document file=.*", re.DOTALL)  # a document's text in a user message is not the user's words

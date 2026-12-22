@@ -90,13 +90,13 @@ class PhoneModelTest {
         assertEquals(1, PhoneModel.threads(emptyList(), 1))
     }
 
-    @Test fun onlyThePhoneModelGetsAShortMemory() {
-        val phone = LiteModel.configure(JsonObject(emptyMap()), LiteModel.Choice(LiteModel.Kind.PHONE, "https://127.0.0.1:5/v1", "M", "k", "c"))
-        assertEquals("""{"compact":4915,"limit":7372}""", phone["context"].toString())
+    @Test fun thePhoneModelsConfigLeavesA0LitesOwnLimits() {
+        val old = JsonObject(mapOf("context" to JsonObject(emptyMap())))                      // as 0.3.1 wrote it for the phone model
+        val phone = LiteModel.configure(old, LiteModel.Choice(LiteModel.Kind.PHONE, "https://127.0.0.1:5/v1", "M", "k", "c"))
+        assertTrue("A0 Lite does not shorten the chat for it", "context" !in phone)
         assertEquals("This phone", (phone["providers"]!!.jsonObject["phone"]!!.jsonObject["title"] as kotlinx.serialization.json.JsonPrimitive).content)
         assertEquals("a removed model leaves no trace but its address", setOf("providers"), LiteModel.without(phone).keys)
         val other = JsonObject(mapOf("provider" to kotlinx.serialization.json.JsonPrimitive("mine")))
         assertEquals("CONTROL: a provider the app did not write stays", other, LiteModel.without(other))
-        assertTrue("the next model gets its own again", "context" !in LiteModel.configure(phone, LiteModel.Choice(LiteModel.Kind.CLAUDE, "https://x", "m", "k")))
     }
 }
