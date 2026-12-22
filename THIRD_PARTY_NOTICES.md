@@ -1,12 +1,12 @@
 # Third-party notices
 
-A0 Pocket 0.3.0 for Android includes the 154 libraries below in its release APK. The app's About screen lists the same libraries.
+A0 Pocket 0.3.1 for Android includes the 154 libraries below in its release APK. The app's About screen lists the same libraries.
 
 Made by `python tools/third_party_notice.py` from the release build's dependencies.
 
 | Library | Artifact | Licence |
 |---|---|---|
-| A0 Lite | `ai.agent0:a0lite:0.13.1` | MIT |
+| A0 Lite | `ai.agent0:a0lite:0.19.0` | MIT |
 | Activity Compose | `androidx.activity:activity-compose:1.9.3` | Apache-2.0 |
 | Activity Kotlin Extensions | `androidx.activity:activity-ktx:1.9.3` | Apache-2.0 |
 | Activity | `androidx.activity:activity:1.9.3` | Apache-2.0 |
@@ -168,7 +168,7 @@ Made by `python tools/third_party_notice.py` from the release build's dependenci
 - Bouncy Castle Licence: https://github.com/bcgit/bc-java/blob/r1rv78v1/LICENSE.html
 - CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
 - MIT License: https://spdx.org/licenses/MIT.html
-- MIT License (A0 Lite): https://github.com/agent0ai/a0lite/blob/v0.13.1/LICENSE
+- MIT License (A0 Lite): https://github.com/agent0ai/a0lite/blob/v0.19.0/LICENSE
 - MIT License (libvterm, built into termlib): https://github.com/connectbot/termlib/blob/0.1.0/lib/src/main/cpp/libvterm/LICENSE
 - Python Software Foundation License Version 2 (Python 3.14.11, LICENSE.txt): https://github.com/python/cpython/blob/v3.14.11/LICENSE
 - Software built into Python 3.14.11 for Android (OpenSSL, expat, libffi, libmpdec, mimalloc, bzip2, xz, zstd, HACL*, SQLite and more): https://github.com/python/cpython/blob/v3.14.11/Doc/license.rst

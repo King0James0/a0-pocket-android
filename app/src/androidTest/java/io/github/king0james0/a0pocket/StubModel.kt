@@ -11,21 +11,8 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
-import org.bouncycastle.asn1.x500.X500Name
-import org.bouncycastle.asn1.x509.BasicConstraints
-import org.bouncycastle.asn1.x509.ExtendedKeyUsage
-import org.bouncycastle.asn1.x509.Extension
-import org.bouncycastle.asn1.x509.GeneralName
-import org.bouncycastle.asn1.x509.GeneralNames
-import org.bouncycastle.asn1.x509.KeyPurposeId
-import org.bouncycastle.asn1.x509.KeyUsage
-import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
-import org.bouncycastle.cert.jcajce.JcaX509ExtensionUtils
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import java.io.InputStream
 import java.io.OutputStream
-import java.math.BigInteger
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.security.KeyPairGenerator
@@ -33,7 +20,6 @@ import okhttp3.OkHttpClient
 import java.security.KeyStore
 import java.security.cert.CertificateFactory
 import java.util.Base64
-import java.util.Date
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -64,32 +50,13 @@ class StubModel(private val delayMs: Long = 0) {
     private val server: ServerSocket
 
     init {
-        val keys = KeyPairGenerator.getInstance("EC").apply { initialize(256) }
-        val caKeys = keys.generateKeyPair()
-        val leafKeys = keys.generateKeyPair()
-        val ext = JcaX509ExtensionUtils()
-        val from = Date(System.currentTimeMillis() - 60_000)
-        val until = Date(System.currentTimeMillis() + 86_400_000)
-        val caName = X500Name("CN=a0pocket throwaway test CA")
-        val ca = JcaX509CertificateConverter().getCertificate(
-            JcaX509v3CertificateBuilder(caName, BigInteger.ONE, from, until, caName, caKeys.public)
-                .addExtension(Extension.basicConstraints, true, BasicConstraints(true))
-                .addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.keyCertSign or KeyUsage.cRLSign))
-                .addExtension(Extension.subjectKeyIdentifier, false, ext.createSubjectKeyIdentifier(caKeys.public))
-                .build(JcaContentSignerBuilder("SHA256withECDSA").build(caKeys.private)))
-        val leaf = JcaX509CertificateConverter().getCertificate(
-            JcaX509v3CertificateBuilder(ca, BigInteger.TWO, from, until, X500Name("CN=127.0.0.1"), leafKeys.public)
-                .addExtension(Extension.basicConstraints, true, BasicConstraints(false))
-                .addExtension(Extension.keyUsage, true, KeyUsage(KeyUsage.digitalSignature))
-                .addExtension(Extension.extendedKeyUsage, false, ExtendedKeyUsage(KeyPurposeId.id_kp_serverAuth))
-                .addExtension(Extension.subjectAlternativeName, false, GeneralNames(GeneralName(GeneralName.iPAddress, "127.0.0.1")))
-                .addExtension(Extension.authorityKeyIdentifier, false, ext.createAuthorityKeyIdentifier(ca))
-                .addExtension(Extension.subjectKeyIdentifier, false, ext.createSubjectKeyIdentifier(leafKeys.public))
-                .build(JcaContentSignerBuilder("SHA256withECDSA").build(caKeys.private)))
-        caPem = "-----BEGIN CERTIFICATE-----\n" + Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(ca.encoded) +
-            "\n-----END CERTIFICATE-----\n"
+        val ca = ThrowawayCa()
+        val leaf = ca.issue()
+        caPem = ca.pem
         val password = "throwaway".toCharArray()
-        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setKeyEntry("leaf", leafKeys.private, password, arrayOf(leaf, ca)) }
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
+            load(null); setKeyEntry("leaf", leaf.keys.private, password, arrayOf(leaf.certificate, ca.certificate))
+        }
         val managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(store, password) }
         val tls = SSLContext.getInstance("TLS").apply { init(managers.keyManagers, null, null) }
         server = tls.serverSocketFactory.createServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))

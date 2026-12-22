@@ -38,7 +38,7 @@ import kotlin.concurrent.thread
  * file, src/main/python-app/pocket.py, is copied into A0 Lite's own config root as an extension.
  */
 object A0Lite {
-    const val VERSION = "0.13.1"
+    const val VERSION = "0.19.0"
     /** Debug builds only: a test's throwaway certificate authority, trusted by Python next to Android's own. */
     const val TEST_CA = "a0lite-test-ca.pem"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
@@ -80,7 +80,7 @@ object A0Lite {
         if (BuildConfig.DEBUG) File(context.filesDir, TEST_CA).takeIf { it.isFile }?.let { File(python, "cacerts.pem").appendText(it.readText()) }
     }
 
-    /** A0 Lite's command line: a new chat, saved at once, or the saved chat [chat] where it stopped. */
+    /** A0 Lite's command line: a new chat, saved with its first message, or the saved chat [chat] where it stopped. */
     fun args(python: File, chat: String?): List<String> =
         listOf(File(python, "app/a0lite/__main__.py").path, "--isolated") + (chat?.let { listOf("resume", it) } ?: emptyList())
 

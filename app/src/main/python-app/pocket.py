@@ -16,10 +16,9 @@ import os
 
 from core import kernel, paths, ui
 from core.extensions import Call, after, before
-from extensions import chat, session
+from extensions import chat
 from extensions.tools import Result
 
-session.FOLDER = paths.HOME / "run"
 SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these never reaches the shell
 MODES = ("ask", "plan", "free")  # the app's Restricted, Plan only, Unrestricted
 CHATGPT = "CHATGPT_API_KEY"  # the provider `chatgpt` reads its key here: the app's LiteModel.Kind.CHATGPT.variable
@@ -66,6 +65,13 @@ def pending() -> list[dict]:
     return [{"id": n, "command": command} for n, (command, _) in asks.items()]
 
 
+@on(before, "extensions.session.folder")
+def folder(call: Call) -> None:
+    """The session socket is in the app's own folder: A0 Lite's is in /tmp, which an app may not use."""
+    call.result = paths.HOME / "run"
+    call.result.mkdir(mode=0o700, exist_ok=True)
+
+
 @on(before, "extensions.progress.begin")
 @on(before, "extensions.input.echo")
 @on(before, "core.kernel.answered")  # a turn runs while the app's next message or Stop arrives
@@ -102,7 +108,7 @@ async def receive(call: Call) -> None:
             future.set_result(message.get("allow") is True)
     elif action == "send":  # always a message to the agent: a text that starts with "/" is not an A0 Lite command here
         try:
-            await (await kernel.answer(str(message.get("text", "")), strict=True))
+            await (await kernel.answer(str(message.get("text", ""))))
         except asyncio.CancelledError:
             pass
         except Exception as e:

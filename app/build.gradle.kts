@@ -47,12 +47,12 @@ fun pythonTarball(triplet: String) = File(gradle.gradleUserHomeDir, "a0pocket-py
 // A0 Lite: ONE release, pinned by its tag and the SHA-256 of GitHub's archive of that tag; its files go into the APK
 // as released, and the app adds only its own extensions (src/main/python-app: pocket.py, the bridge, and
 // responses.py, OpenAI's Responses API).
-val a0liteVersion = "0.13.1"
+val a0liteVersion = "0.19.0"
 val a0liteTarball = File(gradle.gradleUserHomeDir, "a0pocket-python/a0lite-$a0liteVersion.tar.gz")
 val pinnedDownloads = pythonPackages.values.map { (triplet, pinned) ->
     Triple("https://www.python.org/ftp/python/$pythonVersion/${pythonTarball(triplet).name}", pythonTarball(triplet), pinned)
 } + Triple("https://github.com/agent0ai/a0lite/archive/refs/tags/v$a0liteVersion.tar.gz", a0liteTarball,
-    "19bc5396faeab35285007f5ce2ba6f04828026a5f82cf4f859f60adffc026183")
+    "131a0bd2473d3744b009860af9a1c6dc4e36755eded488ca24594dc1a5af10ac")
 fun sha256(file: File): String = MessageDigest.getInstance("SHA-256").let { digest ->
     file.inputStream().use { input ->
         val buffer = ByteArray(1 shl 16)
@@ -70,8 +70,8 @@ android {
         applicationId = "io.github.king0james0.a0pocket"
         minSdk = 34
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.3.0"
+        versionCode = 6
+        versionName = "0.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val buildDate = SimpleDateFormat("yyyy-MM-dd").apply {

@@ -1,8 +1,8 @@
 {
   "uniqueId": "ai.agent0:a0lite",
-  "artifactVersion": "0.13.1",
+  "artifactVersion": "0.19.0",
   "name": "A0 Lite",
   "description": "Agent Zero's small terminal agent, run unedited inside the app as the on-phone agent",
-  "website": "https://github.com/agent0ai/a0lite/releases/tag/v0.13.1",
+  "website": "https://github.com/agent0ai/a0lite/releases/tag/v0.19.0",
   "licenses": ["A0Lite-MIT"]
 }

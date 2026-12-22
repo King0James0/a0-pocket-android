@@ -11,9 +11,9 @@ import java.io.File
 
 /**
  * L1: the app starts python.org's Python 3.14 by JNI and runs python_selftest.py (this test's own asset): the
- * version, the imports A0 Lite needs, one https call that works with Android's certificates and three hosts with
- * bad certificates that Python refuses for the certificate. CONTROL: each bad host is a real host that answers,
- * so "refused" means the check, and the good call proves the certificates arrived.
+ * version, the imports A0 Lite needs, one https call that works with Android's certificates, and three servers inside
+ * the script (127.0.0.1, certificates made for this run) that Python refuses for the certificate, each for its own
+ * reason. CONTROL: a fourth one with a valid certificate is accepted, so "refused" means the check.
  */
 @RunWith(AndroidJUnit4::class)
 class PythonSelfTest {
@@ -24,7 +24,13 @@ class PythonSelfTest {
         ins.context.assets.open("python_selftest.py").use { input -> script.outputStream().use { input.copyTo(it) } }
         val result = File(app.cacheDir, "python_selftest.txt").apply { delete() }
 
-        assertEquals(0, PythonRuntime.run(app, listOf(script.path, result.path)))
+        val ca = ThrowawayCa()
+        val certificates = File(app.cacheDir, "selftest-certificates").apply { mkdirs() }
+        mapOf("ca" to ca.pem, "good" to ca.issue().pem, "expired" to ca.issue(untilMs = -60_000).pem,
+            "self-signed" to ThrowawayCa.selfSigned().pem, "wrong-host" to ca.issue(ip = "127.0.0.2").pem)
+            .forEach { (name, pem) -> File(certificates, "$name.pem").writeText(pem) }
+
+        assertEquals(0, PythonRuntime.run(app, listOf(script.path, result.path, certificates.path)))
 
         val lines = result.readLines()
         assertTrue(lines.toString(), lines.first().startsWith("version 3.14."))
@@ -32,8 +38,10 @@ class PythonSelfTest {
             assertTrue(lines.toString(), "import $name PASS" in lines)
         }
         assertTrue(lines.toString(), lines.any { it == "https good PASS 200" })
-        listOf("expired.badssl.com", "self-signed.badssl.com", "wrong.host.badssl.com").forEach { host ->
-            assertTrue(lines.toString(), lines.any { it.startsWith("https bad $host PASS refused SSLCertVerificationError") })
+        assertTrue(lines.toString(), "https local good PASS 200" in lines)
+        // OpenSSL's reasons: the certificate has expired, signs itself, is for another address
+        mapOf("expired" to 10, "self-signed" to 18, "wrong-host" to 64).forEach { (name, reason) ->
+            assertTrue(lines.toString(), "https bad $name PASS refused SSLCertVerificationError $reason" in lines)
         }
         assertTrue(lines.toString(), lines.none { "FAIL" in it })
     }
