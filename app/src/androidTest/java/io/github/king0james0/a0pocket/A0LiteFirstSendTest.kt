@@ -4,14 +4,18 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.lite.A0Lite
+import io.github.king0james0.a0pocket.lite.LiteBackend
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.lite.LiteModel
 import io.github.king0james0.a0pocket.ui.setup.FirstStartText
@@ -71,6 +75,58 @@ class A0LiteFirstSendTest {
                 Thread.sleep(2_000)                                  // a later read of the chat must not wipe it
                 assertTrue("the reason stays", has(hasText("No model is set.", substring = true)))
             }
+        }
+    }
+
+    /**
+     * James's phone, 2026-12-23: "each time i tried to make a third send prompt, switch over to another chat, the third
+     * chat would disappear". He sends in a new chat that must wait, goes to another chat, and finds it in the list.
+     */
+    @Test fun aNewChatThatWaitsIsThereWhenHeComesBack() {
+        setUpLite(app, stub, "sk-throwaway-${System.nanoTime()}")
+        ConfigManager.liteMode = true
+        ConfigManager.agree(FirstStartText.VERSION)
+        InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        val small = java.io.File(A0Lite.root(app), "extensions/zz_small.py")
+        val works = runBlocking {
+            LiteLink.restart()
+            small.apply { parentFile!!.mkdirs() }.writeText("from extensions import pocket\npocket.WINDOW = 32768\n")
+            LiteBackend.send(null, "slow long one", emptyList()).contextId
+        }
+        try {
+            small.delete()
+            LiteModel.save(LiteModel.Choice(LiteModel.Kind.PHONE, "", "Qwen3.5 0.8B", ""))
+            ConfigManager.activeChatContext = ""
+            ActivityScenario.launch(MainActivity::class.java).use {
+                fun rows(text: String) = hasText(text, substring = true) and !hasSetTextAction()
+                fun drawer() { ui.waitForIdle(); ui.onNodeWithContentDescription("Open chats").performClick(); wait("the drawer", 10_000) { has(hasText("Recent")) } }
+                for (text in listOf("waits one", "waits two", "waits three")) {
+                    wait("the message box", 60_000) { has(hasText("Message")) }
+                    ui.onNodeWithText("Message").performTextInput(text)
+                    ui.waitForIdle()
+                    ui.onNodeWithText("Send").performClick()
+                    wait("the sentence", 10_000) { has(hasText(LiteLink.PHONE_WAITS)) }
+                    drawer()
+                    wait("\"$text\" in the list while it waits", 10_000) { has(hasText("Waiting: $text")) }
+                    ui.onAllNodes(rows("slow long one")).onLast().performClick()          // he goes to the chat that works
+                    wait("the other chat", 10_000) { !has(hasText(LiteLink.PHONE_WAITS)) }
+                    drawer(); ui.onNodeWithText("New chat").performClick()
+                    wait("an empty new chat", 10_000) { has(hasText("Type a message to start this chat.")) }
+                }
+                drawer(); ui.onNodeWithText("Waiting: waits one").performClick()
+                wait("its message and why it waits", 10_000) { has(hasText("waits one")) && has(hasText(LiteLink.PHONE_WAITS)) }
+                val third = LiteLink.chats().single { it.name == "Waiting: waits three" }.id
+                runBlocking { ChatsHub.delete(third) }                                         // its message goes with it
+                assertTrue("the first chat was not touched", LiteLink.running(works))
+                LiteLink.use(LiteModel.Choice(LiteModel.Kind.OWN, stub.url, "stub-1", ""), null)
+                wait("the answer", 90_000) { has(rows("The tool said")) }
+                drawer()
+                wait("both without \"Waiting\"", 60_000) { has(hasText("waits one")) && has(hasText("waits two")) && !has(rows("Waiting: ")) }
+                assertTrue("the deleted one did not come back", !has(rows("waits three")) && LiteLink.chats().none { it.id == third } && LiteLink.waits.value.isEmpty())
+            }
+        } finally {
+            runBlocking { LiteBackend.stop(works); LiteLink.restart() }
+            LiteModel.clear()
         }
     }
 

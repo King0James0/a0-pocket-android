@@ -78,7 +78,11 @@ def emit(event: str, **data) -> None:
 async def android(kind: str, seconds: float, **data) -> dict:
     """W0: Android does what Python cannot (LiteWork.kt) and answers with `text`, or with the sentence why not. Stop and
     the time limit end it there too."""
-    if not watcher:
+    for _ in range(50):  # the service looks for this session five times a second: the first tool call can be ahead of it
+        if watcher:
+            break
+        await asyncio.sleep(0.1)
+    else:
         raise web.Refused("Android is not ready yet. Try again.")
     n = next(numbers)
     work[n] = future = asyncio.get_running_loop().create_future()

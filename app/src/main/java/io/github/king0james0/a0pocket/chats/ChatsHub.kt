@@ -24,6 +24,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -66,6 +67,7 @@ object ChatsHub {
     init {
         scope.launch { Live.line.events.collect { serverStore.onEvent(it) } }
         LiteLink.relay(liteStore, scope)
+        scope.launch { LiteLink.waits.drop(1).collect { if (ConfigManager.liteMode) refresh() } }      // the list says which chats wait
     }
 
     suspend fun refresh() {
@@ -132,7 +134,9 @@ object ChatsHub {
      */
     suspend fun firstSend(context: Context, text: String, files: List<Picked>): String? = try {
         val id = if (ConfigManager.liteMode) {
-            LiteBackend.send(null, text, upload(context, "", files)).contextId
+            val names = upload(context, "", files)
+            withContext(Dispatchers.IO) { LiteLink.create(text.ifEmpty { files.joinToString { it.name } }) }
+                .also { made -> scope.launch { liteStore.send(made, text, names) } }       // it can wait: the chat opens now and shows it
         } else if (files.isEmpty()) {
             api().chatSend(null, text).contextId
         } else {
@@ -162,7 +166,10 @@ object ChatsHub {
         runCatching { api().chatCompact(contextId, action) }
 
     suspend fun delete(contextId: String): Boolean = try {
-        if (ConfigManager.liteMode) LiteLink.delete(contextId) else api().chatDelete(contextId)
+        if (ConfigManager.liteMode) {
+            liteStore.view(contextId).value.queue.forEach { liteStore.unqueue(contextId, it.key) }     // a message that waits goes with its chat
+            LiteLink.delete(contextId)
+        } else api().chatDelete(contextId)
         ConfigManager.clearDraft(contextId)            // B18: deleting the chat clears its draft
         refresh()
         true

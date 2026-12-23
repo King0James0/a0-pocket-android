@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
  * certificate authority made for this run only ([caPem]). It speaks chat completions (below), and for L5 Claude's
  * Messages API and Gemini's API (one fixed text reply each), OpenAI's Responses API ([responses]) and each one's model
  * list; any key with [BAD_KEY] in it gets a 401.
- * - a user message with "slow": 40 pieces, 0.25 s apart (for Stop);
+ * - a user message with "slow": 40 pieces, 0.25 s apart (for Stop); with "slow long" 160;
  * - with "fail": a 400 answer (an error the app must show as a sentence);
  * - with "python": one terminal call that runs `python3` and fetches this stub's model list ([python]);
  * - with "draw a cat": one terminal call that draws `cat.png`, writes `notes.txt`, shows itself the picture with A0
@@ -137,7 +137,7 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
         fun event(e: JsonObject) { out.write("data: $e\n\n".toByteArray()); out.flush() }
         fun piece(s: String) = event(buildJsonObject { putJsonArray("choices") { addJsonObject { putJsonObject("delta") { put("content", s) } } } })
         when {
-            role == "user" && "slow" in text -> for (i in 0 until 40) { piece("slow$i "); Thread.sleep(250) }
+            role == "user" && "slow" in text -> for (i in 0 until if ("slow long" in text) 160 else 40) { piece("slow$i "); Thread.sleep(250) }
             role == "user" && "image_url" in text ->
                 piece(if (messages.getOrNull(messages.size - 2)?.jsonObject?.get("role") == JsonPrimitive("tool")) CAT_REPLY else "I see a picture.")
             role == "user" && ("[An image was here" in text || "Files: uploads/" in text) -> piece("I see no picture.")

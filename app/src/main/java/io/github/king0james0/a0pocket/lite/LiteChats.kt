@@ -48,7 +48,9 @@ import kotlinx.serialization.json.putJsonArray
 import java.io.File
 import java.io.OutputStream
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -74,6 +76,7 @@ object LiteLink {
 
     const val SLOTS = 3                                   // as many services as A0Lite.SERVICES and the manifest have
     const val PHONE_WAITS = "The model on this phone works on one chat at a time. This message starts when the other chat is done."
+    const val STARTS = "Starting A0 Lite"
     const val ALL_WORK = "$SLOTS chats are working. This message starts when one of them is done."
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -99,7 +102,7 @@ object LiteLink {
     /** L9: the tokens of each chat that was opened. */
     private val _usage = MutableStateFlow<Map<String, LiteUsage>>(emptyMap())
     val usage: StateFlow<Map<String, LiteUsage>> = _usage
-    /** Chats whose message waits for a place, with the sentence that says why; "" = a new chat. */
+    /** Chats whose message waits for a place or for A0 Lite's start, with the sentence that says so. */
     private val _waits = MutableStateFlow<Map<String, String>>(emptyMap())
     val waits: StateFlow<Map<String, String>> = _waits
     private val totals by lazy { app.getSharedPreferences("a0lite_usage", Context.MODE_PRIVATE) }
@@ -121,8 +124,26 @@ object LiteLink {
     private fun phoneChosen() = LiteModel.saved.value?.kind == LiteModel.Kind.PHONE
 
     /**
+     * A new chat for a message that begins with [text]; returns its id. It is on the phone at once, as the empty chat A0
+     * Lite itself writes (its extensions/chat.py `write`), and A0 Lite resumes it: so it is in the list while its message
+     * waits for a place (James's phone, 2026-12-23: he could not find such a chat again). One that [warm] opened is used.
+     */
+    fun create(text: String): String {
+        val ready = sessions.firstOrNull { it.unused && !it.stale }?.also { it.unused = false }
+        val id = ready?.chat ?: (1..10).map { (('a'..'z') + ('0'..'9')).random() }.joinToString("")
+        val dir = File(A0Lite.chats(app), id).apply { mkdirs() }
+        File(dir, "inputs.json").writeText("[]")
+        File(dir, "scrollback.jsonl").writeText("")
+        File(dir, "meta.json").writeText(buildJsonObject {
+            put("id", id); put("created", LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
+            put("cwd", A0Lite.work(app).canonicalPath); put("last", text.take(160))
+        }.toString())
+        return id
+    }
+
+    /**
      * Opens the saved chat [want], or a new chat when it is null, and returns its id. A chat that works is never ended
-     * for it: without a free place this waits. [toSend]: a message follows at once, so nothing may end the chat meanwhile.
+     * for it. [toSend]: a message follows at once, so without a free place this waits, and nothing may end the chat meanwhile.
      */
     suspend fun open(want: String?, toSend: Boolean = false): String {
         PythonRuntime.unavailableReason()?.let { throw PocketApiException(0, "no_python", it) }
@@ -133,7 +154,9 @@ object LiteLink {
                     withContext(Dispatchers.IO) {
                         val s = opened(want) ?: run {
                             val why = full()
-                            if (why == null) start(want) else { _waits.update { it + (key to why) }; null }
+                            if (toSend) _waits.update { it + (key to (why ?: STARTS)) }
+                            else if (why != null) throw PocketApiException(0, "no_place", why)      // no message waits: nothing to say, nothing to wait for
+                            if (why == null) start(want) else null
                         }
                         s?.also { val before = latest; latest = it; before?.let(::rest); if (toSend) { it.sent = System.currentTimeMillis(); it.unused = false } }?.chat
                     }
@@ -142,14 +165,16 @@ object LiteLink {
                 if (dropped.remove(key)) throw PocketApiException(0, "dropped", "")
             }
         } finally {
-            _waits.update { it - key }
+            if (toSend) _waits.update { it - key }
         }
     }
 
     private val dropped = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** The user took back the message of [chat] that waits for a place. */
-    fun drop(chat: String) { if (chat in _waits.value) dropped += chat }
+    fun drop(chat: String) { if (waiting(chat)) dropped += chat }
+
+    private fun waiting(chat: String) = _waits.value[chat].let { it != null && it != STARTS }
 
     /** The session that has the chat already. One with the model from before a switch ends here, but not under a turn. */
     private suspend fun opened(want: String?): Session? {
@@ -169,11 +194,17 @@ object LiteLink {
     private suspend fun start(want: String?): Session {
         val slot = (0 until SLOTS).first { n -> sessions.none { it.slot == n } }
         kill(slot)
-        val binding = bind(slot, want)
+        A0Lite.wanted(app, slot).apply { parentFile?.mkdirs() }.writeText(want.orEmpty())
+        val binding = bind(slot)
         val began = System.currentTimeMillis()
         while (System.currentTimeMillis() - began < 120_000) {
             sockets().firstNotNullOfOrNull { connect(it)?.let { s -> if (slot(s) == slot) s else { s.close(); null } } }
-                ?.let { return attach(Session(slot, binding, it), new = want == null) }
+                ?.let {
+                    val s = attach(Session(slot, binding, it), new = want == null)
+                    if (want == null || s.chat == want) return s
+                    end(s)                                             // never a message into another chat
+                    throw notStarted()
+                }
             if (System.currentTimeMillis() - began > 5_000 && pid(slot) == null) break   // the process ended: Python failed
             delay(200)
         }
@@ -193,17 +224,17 @@ object LiteLink {
             val s = connect(file) ?: continue
             val slot = slot(s)
             if (slot == null) { s.close(); continue }
-            runCatching { attach(Session(slot, bind(slot, null), s), new = false) }
+            runCatching { attach(Session(slot, bind(slot), s), new = false) }
                 .onSuccess { if (it.running) _events.emit(busy(it.chat, true)) else rest(it) }
         }
     }
 
-    private fun bind(slot: Int, want: String?): ServiceConnection {
+    private fun bind(slot: Int): ServiceConnection {
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {}
             override fun onServiceDisconnected(name: ComponentName?) {}
         }
-        app.bindService(Intent(app, A0Lite.SERVICES[slot]).putExtra(A0LiteService.EXTRA_CHAT, want), connection, Context.BIND_AUTO_CREATE)
+        app.bindService(Intent(app, A0Lite.SERVICES[slot]), connection, Context.BIND_AUTO_CREATE)
         return connection
     }
 
@@ -408,7 +439,8 @@ object LiteLink {
         val file = File(dir, "messages.jsonl")
         val first = A0Lite.messages(A0Lite.lines(dir)).firstOrNull { it.role == "user" }
             ?.let { it.content.ifEmpty { it.attachments.firstOrNull()?.substringAfterLast('/') } }.orEmpty()
-        PocketChat(dir.name, name = (meta?.str("title") ?: first).lineSequence().firstOrNull().orEmpty().take(60),
+        val waits = if (waiting(dir.name)) "Waiting: " else ""
+        PocketChat(dir.name, name = waits + (meta?.str("title") ?: first.ifEmpty { meta?.str("last").orEmpty() }).lineSequence().firstOrNull().orEmpty().take(60),
             createdAt = meta?.str("created").orEmpty(),
             lastMessage = Instant.ofEpochMilli(maxOf(dir.lastModified(), file.lastModified())).atOffset(ZoneOffset.UTC).toString(),
             running = running(dir.name))
@@ -524,7 +556,7 @@ object LiteBackend : ChatBackend {
         val given = attachments.map { LiteMedia.given(app, File(A0Lite.work(app), it)) }
         val words = (listOf(text) + given.mapNotNull { it.words }).filter { it.isNotEmpty() }.joinToString("\n\n")
         val documents = attachments.zip(given).mapNotNull { (name, g) -> g.document?.let { name to it } }
-        val id = LiteLink.open(contextId, toSend = true)
+        val id = LiteLink.open(contextId ?: LiteLink.create(text), toSend = true)
         LiteLink.send(id, LiteFiles.message(words, attachments, documents), given.flatMap { it.parts }, now)
         PocketSent(true, id, "", created = contextId == null)
     }

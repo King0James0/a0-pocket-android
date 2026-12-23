@@ -76,14 +76,15 @@ class A0LiteParallelTest {
         assertTrue("the list marks them", LiteLink.chats().filter { it.running }.map { it.id }.containsAll(all))
 
         val fourth = async(Dispatchers.IO) { say(null, "slow four") }
-        wait("the fourth to say that it waits", 5) { LiteLink.waits.value[""] == LiteLink.ALL_WORK }
+        wait("the fourth to say that it waits", 5) { LiteLink.ALL_WORK in LiteLink.waits.value.values }
         assertTrue("nobody was ended for it", all.all(LiteLink::running))
         val last = fourth.await()
         assertTrue("it no longer waits", LiteLink.waits.value.isEmpty())
         wait("every reply") { (all + last).none(LiteLink::running) && (all + last).all { whole(it) } }
         job.cancel()
         assertTrue("no error: $events", events.toList().none { it.str("event") in setOf("error", "gone") })
-        for (chat in all + last) assertEquals("each event names its chat", 40, events.toList().count { it.str("event") == "delta" && it.str("chat") == chat })
+        for (chat in all + last) assertEquals("each event names its chat; the model was asked ${stub.requests.size} times; $chat of ${all + last}: " +
+            events.toList().filter { it.str("chat") == chat }.map { it.str("event") }.fold(mutableListOf<String?>()) { l, e -> if (l.lastOrNull() != e) l += e; l }, 40, events.toList().count { it.str("event") == "delta" && it.str("chat") == chat })
         wait("the memory of the others to come back", 15) { processes().size == 1 }
         assertEquals("the last one stays open", last, LiteLink.chat)
     }
@@ -145,10 +146,59 @@ class A0LiteParallelTest {
         wait("it to run") { LiteLink.running(works) }
         LiteModel.save(LiteModel.Choice(LiteModel.Kind.PHONE, "", "Qwen3.5 0.8B", ""))
         val next = async(Dispatchers.IO) { runCatching { say(null, "hello") }.exceptionOrNull() as? PocketApiException }
-        wait("the sentence", 5) { LiteLink.waits.value[""] == LiteLink.PHONE_WAITS }
-        LiteLink.drop("")                                                      // the user takes the message back
+        wait("the sentence", 5) { LiteLink.PHONE_WAITS in LiteLink.waits.value.values }
+        LiteLink.drop(LiteLink.waits.value.keys.single())                      // the user takes the message back
         assertEquals("dropped", next.await()?.code)
         wait("the whole reply") { !LiteLink.running(works) && whole(works) }
+    }
+
+    /**
+     * James's phone, 2026-12-23: new chats that waited behind the phone model could not be found. Each is in the list
+     * while it waits, and each gets its answer when he changes the model.
+     */
+    @Test fun newChatsThatWaitAreInTheListAndAllGetTheirAnswer() = runBlocking {
+        small.apply { parentFile!!.mkdirs() }.writeText("from extensions import pocket\npocket.WINDOW = 32768\n")
+        val works = say(null, "slow long one")
+        wait("it to run") { LiteLink.running(works) }
+        small.delete()                                                         // the chats after it have another model
+        LiteModel.save(LiteModel.Choice(LiteModel.Kind.PHONE, "", "Qwen3.5 0.8B", ""))
+        val texts = (1..4).map { "list the files here $it" }
+        val sent = texts.map { t -> async(Dispatchers.IO) { runCatching { say(null, t) } } }
+        wait("the sentence", 5) { LiteLink.PHONE_WAITS in LiteLink.waits.value.values }
+        delay(1_000)
+        val names = LiteLink.chats().map { it.name }
+        LiteLink.use(LiteModel.Choice(LiteModel.Kind.OWN, stub.url, "stub-1", ""), null)
+        val ids = sent.map { it.await().getOrThrow() }
+        assertEquals("four chats", 4, ids.toSet().size)
+        wait("four answers", 90) { ids.all { "The tool said" in last(it) } }
+        assertTrue("the chat of the phone model went on", LiteLink.running(works) || last(works).contains("slow159"))
+        assertTrue("all are in the list", LiteLink.chats().map { it.id }.containsAll(ids))
+        for (t in texts) assertTrue("\"$t\" was in the list while it waited: $names", names.any { it.endsWith(t) })
+        LiteBackend.stop(works)
+    }
+
+    /**
+     * James's phone, 2026-12-23: he said hello and got the weather. He goes from saved chats to new ones and changes the
+     * model in between, with no pause: each message is in its own chat and in no other.
+     */
+    @Test fun eachMessageGoesToItsOwnChat() = runBlocking {
+        fun model(n: Int) = LiteModel.Choice(LiteModel.Kind.OWN, stub.url, "stub-$n", "")
+        LiteModel.save(model(1))
+        val said = mutableMapOf<String, MutableList<String>>()                 // what each chat must hold
+        suspend fun check(chat: String?, text: String) {
+            val id = say(chat, text)
+            if (chat != null) assertEquals("the chat he wrote in", chat, id) else assertTrue("\"$text\" went into the old chat $id: $said", id !in said)
+            said.getOrPut(id) { mutableListOf() } += text
+            wait("the answer to \"$text\"") { !LiteLink.running(id) && "The tool said" in last(id) }
+        }
+        check(null, "weather 0")
+        for (n in 1..4) {
+            check(said.keys.first(), "again $n")
+            LiteLink.use(model(1 + n % 2), said.keys.first())
+            check(null, "hello $n")
+            if (n % 2 == 0) LiteLink.restart()
+        }
+        for ((chat, texts) in said) assertEquals(texts, LiteBackend.history(chat).messages.filter { it.role == "user" }.map { it.content })
     }
 
     /** Android ended the app's own process under a turn and the user opens the app again: the turn goes on. */

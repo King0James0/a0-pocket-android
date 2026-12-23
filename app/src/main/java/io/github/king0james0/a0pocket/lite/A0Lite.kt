@@ -51,6 +51,12 @@ object A0Lite {
     fun chats(context: Context) = File(home(context), "chats")
     fun run(context: Context) = File(home(context), "run")              // pocket.py moves A0 Lite's session folder here
     fun root(context: Context) = File(home(context), "config/.a0lite")  // A0 Lite's personal config root
+    /**
+     * The id of the chat that the service of [slot] opens, "" = a new one. A file, and not an extra of the bind Intent:
+     * while a binding is left, Android gives a new process its first Intent again, with the chat from before (measured
+     * on the rig, 2026-12-23: a new chat's message went into an old chat).
+     */
+    fun wanted(context: Context, slot: Int) = File(home(context), "slot$slot")
 
     /**
      * Before Python starts, in the process that runs A0 Lite: its folders, the app's extensions, the plugins it does
@@ -210,7 +216,8 @@ open class A0LiteService : Service() {
     override fun onBind(intent: Intent): IBinder {
         if (!started) {
             started = true
-            val chat = intent.getStringExtra(EXTRA_CHAT)
+            val wanted = A0Lite.wanted(this, A0Lite.SERVICES.indexOf(javaClass))
+            val chat = wanted.takeIf { it.isFile }?.readText()?.ifEmpty { null }
             thread(name = "a0lite") {
                 val ended = runCatching {
                     val python = PythonRuntime.home(this)
@@ -330,7 +337,6 @@ open class A0LiteService : Service() {
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull
 
     companion object {
-        const val EXTRA_CHAT = "chat"
         /** R8: what the notification and the chat's working row say while a command runs; the command is not shown. */
         const val RUNNING = "Running a command"
         const val ACTION_STOP = "io.github.king0james0.a0pocket.lite.STOP"
