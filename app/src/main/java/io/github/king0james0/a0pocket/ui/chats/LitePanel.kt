@@ -67,8 +67,10 @@ fun LitePanel(contextId: String, running: Boolean) {
         if (running && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             notify.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-    if (LiteLink.chat == contextId) Column(Modifier.fillMaxWidth().padding(horizontal = PocketSize.gutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        asks.forEach { AskCard(contextId, it) }
+    val waits by LiteLink.waits.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxWidth().padding(horizontal = PocketSize.gutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        waits[contextId]?.let { Text(it, color = LocalPocket.current.textSecondary, style = MaterialTheme.typography.bodyMedium) }     // M1
+        asks.filter { it.chat == contextId }.forEach { AskCard(contextId, it) }
     }
 }
 
@@ -107,7 +109,7 @@ private fun AskCard(contextId: String, ask: LiteAsk) {
     val c = LocalPocket.current
     val scope = rememberCoroutineScope()
     fun answer(allow: Boolean) = scope.launch {
-        runCatching { withContext(Dispatchers.IO) { LiteLink.answer(ask.id, allow) } }
+        runCatching { withContext(Dispatchers.IO) { LiteLink.answer(ask, allow) } }
             .onFailure { ChatsHub.store.note(contextId, it.message ?: "A0 Lite is not running.") }
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(PocketSize.card)).background(c.cardTop)

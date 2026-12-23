@@ -36,7 +36,7 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         ConfigManager.init(this)
         LiteModel.init(this)                         // L5: the model A0 Lite uses, in both processes
         ChatGpt.init(this)                           // L6: a ChatGPT plan sign-in, in both processes
-        if (getProcessName().endsWith(":a0lite")) return     // A0 Lite's own process (A0LiteService) runs Python only
+        if (":a0lite" in getProcessName()) return    // A0 Lite's own processes (A0LiteService) run Python only
         LiteLink.init(this)
         LiteBackend.init(this)
         installBouncyCastle()

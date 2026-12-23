@@ -71,6 +71,25 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="An AI agent that the user started runs commands on this phone until its task ends or the user presses Stop." />
         </service>
+        <!-- M1: the same twice more, so three chats can work at the same time (A0Lite.SERVICES) -->
+        <service
+            android:name=".lite.A0LiteService2"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":a0lite2">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="An AI agent that the user started runs commands on this phone until its task ends or the user presses Stop." />
+        </service>
+        <service
+            android:name=".lite.A0LiteService3"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            android:process=":a0lite3">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="An AI agent that the user started runs commands on this phone until its task ends or the user presses Stop." />
+        </service>
 
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.AssetManager
 import android.os.Build
 import android.system.Os
+import io.github.king0james0.a0pocket.BuildConfig
 import java.io.File
 import java.security.KeyStore
 import java.util.Base64
@@ -17,6 +18,9 @@ object PythonRuntime {
     /** O6: python.org ships Python for 64-bit Android only. */
     const val NEEDS_64_BIT = "A0 Lite needs a 64-bit phone. This phone is 32-bit, and an Android update does not " +
         "change that. Agent Zero on your server works on this phone."
+
+    /** Debug builds only, in the app's files folder: a test's throwaway certificate authority, trusted by Python next to Android's own. */
+    const val TEST_CA = "a0lite-test-ca.pem"
 
     private val abis = listOf("arm64-v8a", "x86_64")
     private var started = false
@@ -78,7 +82,10 @@ object PythonRuntime {
             "-----BEGIN CERTIFICATE-----\n" + encoder.encodeToString(store.getCertificate(it).encoded) +
                 "\n-----END CERTIFICATE-----\n"
         }
-        return File(home, "cacerts.pem").apply { writeText(pem) }
+        val test = File(home.parentFile, TEST_CA).takeIf { BuildConfig.DEBUG && it.isFile }?.readText().orEmpty()
+        // in one step: another chat's Python may read it at this moment
+        val fresh = File.createTempFile("cacerts", ".pem", home).apply { writeText(pem + test) }
+        return File(home, "cacerts.pem").also { fresh.renameTo(it) }
     }
 
     private external fun runPython(home: String, cwd: String, args: Array<String>): Int

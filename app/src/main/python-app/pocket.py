@@ -136,7 +136,7 @@ async def receive(call: Call) -> None:
     if action == "listen":  # the app's one connection: the newest one gets the events
         listener = reply
         reply({"event": "hello", "chat": chat.meta.get("id", ""), "missing": missing(), "running": kernel.busy(),
-               "asks": pending()})
+               "asks": pending(), "phone": WINDOW > 0})
         if "A0POCKET_PHONE_MODEL" in os.environ and not kernel.busy():
             chat.start(warm())
     elif action == "watch":
@@ -357,8 +357,9 @@ PHONE = (
 # X2: only for the small model that runs on the phone, which else answers without a look (measured, 2026-12-21), or runs
 # a command for a greeting (James's phone, 2026-12-22)
 LOOK = (
-    "Answer greetings and general questions at once, without a tool. Only for questions about this phone, its files or "
-    "the date: call the terminal tool first, never guess."
+    "Answer greetings and general questions at once, without a tool. For questions about this phone, its files or the date: "
+    "call the terminal tool first. For weather, news, prices and all else that changes: call web_search first, also when an "
+    "older answer is in this chat. Never guess."
 )
 
 # R-F: found and made pictures both have their place, and made ones get better with the models (James, 2026-12-22)

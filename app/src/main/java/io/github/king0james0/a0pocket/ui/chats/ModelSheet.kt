@@ -115,7 +115,7 @@ fun ModelSheet(contextId: String?, running: Boolean, onAdd: () -> Unit, onDismis
                 ConfigManager.CommandMode.PLAN -> Text("Plan only: the agent says what it would run and runs nothing.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
                 ConfigManager.CommandMode.ASK -> Text("Restricted: each command waits for Allow or Deny.", color = c.textSecondary, style = MaterialTheme.typography.bodyMedium)
             }
-            val tokens = usage?.takeIf { it.chat == contextId }?.line()
+            val tokens = usage[contextId.orEmpty()]?.line()
             val plan = used?.kind == LiteModel.Kind.CHATGPT
             if (tokens != null || plan) {
                 HorizontalDivider(color = c.edge)

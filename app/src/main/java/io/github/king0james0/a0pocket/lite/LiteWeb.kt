@@ -46,11 +46,11 @@ object LiteWeb {
     /**
      * Before the first web view of a process. The web view asks Java's own proxy settings for its way out, and [OpenOnly]
      * is that way: it sees every address, also those of a redirect, a script or a web socket, which a WebViewClient does
-     * not. Android refuses one web view folder to two processes, so `:a0lite` has one of its own.
+     * not. Android refuses one web view folder to two processes, so each `:a0lite` has one of its own.
      */
     private fun ready() {
         if (door != null) return
-        if (Application.getProcessName().endsWith(":a0lite")) WebView.setDataDirectorySuffix("a0lite")
+        Application.getProcessName().substringAfter(':', "").let { if (it.isNotEmpty()) WebView.setDataDirectorySuffix(it) }
         door = OpenOnly().also { d ->
             for (kind in listOf("http", "https")) {
                 System.setProperty("$kind.proxyHost", "127.0.0.1")

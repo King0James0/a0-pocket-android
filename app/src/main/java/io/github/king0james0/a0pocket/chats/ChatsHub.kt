@@ -141,12 +141,14 @@ object ChatsHub {
             api().chatSend(made, text, names)
             made
         }
-        ConfigManager.clearDraft("")
-        refresh()
+        refresh()                                      // no draft to clear: the text left it with the tap on Send (R9)
         id
     } catch (e: PocketApiException) {
         _error.value = e.message                       // B9: a failed create says so; nothing closes silently
+        if (ConfigManager.getDraft("").isEmpty()) ConfigManager.setDraft("", text)         // the user may look at another chat by now
         null
+    } finally {
+        _uploads.value = _uploads.value - ""
     }
 
     /** (1.1) The open chat's menu and gauge; MenuText.error turns a failure into its sentence. */
@@ -179,6 +181,7 @@ object ChatsHub {
     private val _uploads = MutableStateFlow<Map<String, Upload>>(emptyMap())
     /** The running upload of each chat (key: its id, "" for a New chat), for the composer's bar. */
     val uploads: StateFlow<Map<String, Upload>> = _uploads
+    const val WAITS = "Your last message still waits to start. Send this one after it."
     private val sending = java.util.concurrent.ConcurrentHashMap<String, Deferred<*>>()
     private val local = java.util.concurrent.ConcurrentHashMap<String, android.net.Uri>()
 
@@ -192,7 +195,11 @@ object ChatsHub {
         val mine = scope.async(start = CoroutineStart.LAZY) {
             try { work() } finally { sending.remove(key); _uploads.value = _uploads.value - key }
         }
-        if (sending.putIfAbsent(key, mine) != null) { mine.cancel(); return null }
+        if (sending.putIfAbsent(key, mine) != null) {
+            mine.cancel()
+            if (key in LiteLink.waits.value) store.note(key, WAITS)      // M1: this can take as long as another chat's turn
+            return null
+        }
         mine.start()
         return mine.await()
     }

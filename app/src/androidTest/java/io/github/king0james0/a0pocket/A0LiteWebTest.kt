@@ -86,7 +86,7 @@ class A0LiteWebTest {
         val (_, other) = turn(id, """call read_page {"url":"example\u002eorg"}""") {
             val ask = withTimeout(60_000) { while (LiteLink.asks.value.isEmpty()) delay(50); LiteLink.asks.value.single() }
             assertEquals("read_page example.org", ask.command)
-            withContext(Dispatchers.IO) { LiteLink.answer(ask.id, false) }
+            withContext(Dispatchers.IO) { LiteLink.answer(ask, false) }
         }
         assertTrue(output(other), "said no" in output(other))
     }

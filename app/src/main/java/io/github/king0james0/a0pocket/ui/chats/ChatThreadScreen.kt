@@ -100,11 +100,13 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                 // R9 (James's phone: A0 Lite's first send waited 8.8 s with the text still in the box): the message shows
                 // at once, with a working row, while the chat is made
                 var pending by remember { mutableStateOf<String?>(null) }
+                val mine = remember { "new ${System.nanoTime()}" }                   // M1: a new chat that starts behind this one does not hold it up
+                val waits by LiteLink.waits.collectAsStateWithLifecycle()
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = pending?.let { Alignment.TopStart } ?: Alignment.Center) {
                     pending?.let { text ->
                         Column(Modifier.padding(horizontal = 4.dp, vertical = PocketSize.gutter), verticalArrangement = Arrangement.spacedBy(PocketSize.gap)) {
                             MessageBubble("", Bubble(0, "", "user", text, System.currentTimeMillis() / 1000.0, false))
-                            WorkingRow(listOf(if (ConfigManager.liteMode) "Starting A0 Lite" else "Sending"), paused = false)
+                            WorkingRow(listOf(if (ConfigManager.liteMode) waits[""] ?: "Starting A0 Lite" else "Sending"), paused = false)
                         }
                     } ?: Text("Type a message to start this chat.", color = c.textSecondary, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -114,7 +116,7 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
                 val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
                 Composer(contextId = null, running = false, paused = false, uploading = uploads[""], onSend = { text, files, context ->
                     pending = text.ifEmpty { files.joinToString { it.name } }
-                    ChatsHub.sendOnce("") { ChatsHub.firstSend(context, text, files) }?.let { onCreated(it); true } ?: false.also { pending = null }
+                    ChatsHub.sendOnce(mine) { ChatsHub.firstSend(context, text, files) }?.let { onCreated(it); true } ?: false.also { pending = null }
                 }, onSteer = null, middle = { if (ConfigManager.liteMode) LiteButton(null, it, onModel) })
             }
         }

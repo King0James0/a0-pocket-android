@@ -107,6 +107,9 @@ class A0LiteLocalServerTest {
         runBlocking { LiteLink.restart() }
         val said = turn()
         assertTrue(said, LiteModel.CHANGED_CERT in said)
+        assertTrue("it tries again and again", LiteLink.running)
+        runBlocking { LiteLink.restart() }                                         // a new setting ends that: it is most often the repair
+        assertTrue("the chat with the old setting ended", !LiteLink.running)
         tap("Test")
         see(LiteModel.CHANGED_CERT); see(fingerprint(second)); shot("3-changed")
         // the bridge connects, sees the other certificate and hangs up: a connection with no request in it

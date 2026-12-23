@@ -25,6 +25,8 @@ interface ChatBackend {
     suspend fun intervene(contextId: String, text: String, attachments: List<String>): PocketSent
     suspend fun pause(contextId: String, paused: Boolean)
     suspend fun stop(contextId: String)
+    /** The user took back a message whose [send] still waits (A0 Lite, LiteLink): that send ends with the code "dropped". */
+    fun drop(contextId: String) {}
 }
 
 class ApiBackend(private val api: () -> PocketApi) : ChatBackend {
@@ -171,7 +173,12 @@ class ChatStore(
     /** Shows an error on this chat (an upload that failed: the message is then not sent). */
     fun note(contextId: String, message: String?) = flow(contextId).update { it.copy(error = message) }
 
-    fun unqueue(contextId: String, key: Long) = flow(contextId).update { v -> v.copy(queue = v.queue.filterNot { it.key == key }) }
+    fun unqueue(contextId: String, key: Long) {
+        val f = flow(contextId)
+        val sending = synchronized(this) { contextId in draining && f.value.queue.firstOrNull()?.key == key }
+        f.update { v -> v.copy(queue = v.queue.filterNot { it.key == key }) }
+        if (sending) backend.drop(contextId)
+    }
 
     suspend fun pause(contextId: String, paused: Boolean) = act(contextId) {
         backend.pause(contextId, paused)
@@ -204,7 +211,8 @@ class ChatStore(
             withContext(NonCancellable) { backend.send(contextId, head.text, head.attachments) }
             f.update { v -> v.copy(queue = v.queue.filterNot { it.key == head.key }, running = true) }
         } catch (e: PocketApiException) {
-            f.update { it.copy(error = e.message) }       // the message stays queued; a new send or state tries again
+            if (e.code == "dropped") scope.launch { drain(contextId) }         // the user took it back: the next one's turn
+            else f.update { it.copy(error = e.message) }  // the message stays queued; a new send or state tries again
         } finally {
             synchronized(this) { draining -= contextId }
         }

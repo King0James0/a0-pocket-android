@@ -118,7 +118,7 @@ class A0LiteModelTest {
         val (_, slow) = turn(id, "slow please") {
             while (!LiteLink.running) kotlinx.coroutines.delay(50)
             assertTrue("a running turn keeps its model", !LiteLink.use(Choice(Kind.OWN, url(Kind.OWN), "other", ""), id))
-            LiteLink.stop()
+            LiteLink.stop(id)
         }
         assertEquals("nothing else was put in use: $slow", "stub-1", LiteModel.saved.value?.model)
     }

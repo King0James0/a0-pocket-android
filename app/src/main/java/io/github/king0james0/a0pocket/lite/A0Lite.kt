@@ -16,7 +16,6 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.Process
 import android.system.Os
-import io.github.king0james0.a0pocket.BuildConfig
 import io.github.king0james0.a0pocket.MainActivity
 import io.github.king0james0.a0pocket.R
 import io.github.king0james0.a0pocket.api.models.PocketMessage
@@ -39,8 +38,10 @@ import kotlin.concurrent.thread
  */
 object A0Lite {
     const val VERSION = "0.19.0"
-    /** Debug builds only: a test's throwaway certificate authority, trusted by Python next to Android's own. */
-    const val TEST_CA = "a0lite-test-ca.pem"
+    const val TEST_CA = PythonRuntime.TEST_CA
+    /** M1: one service, in a process of its own, for each chat that works at the same time (AndroidManifest.xml). */
+    val SERVICES = listOf(A0LiteService::class.java, A0LiteService2::class.java, A0LiteService3::class.java)
+    fun process(slot: Int) = if (slot == 0) ":a0lite" else ":a0lite${slot + 1}"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
     /** The bridge; OpenAI's Responses API (P-1 = A); web search at OpenAI, Anthropic and Google (S1-S3); web pages (0.3.2). */
     private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py", "short.py", "remember.py")
@@ -77,11 +78,13 @@ object A0Lite {
         // R5: python3 and python in the shell run the app's own Python (liba0py.so, src/main/cpp/a0py.c)
         val lib = context.applicationInfo.nativeLibraryDir
         val bin = File(home(context), "bin").apply { mkdirs() }
-        for (name in listOf("python3", "python")) File(bin, name).let { it.delete(); Os.symlink("$lib/liba0py.so", it.path) }
+        for (name in listOf("python3", "python")) File(bin, name).let {
+            if (runCatching { Os.readlink(it.path) }.getOrNull() == "$lib/liba0py.so") return@let     // another chat may use it now
+            it.delete(); Os.symlink("$lib/liba0py.so", it.path)
+        }
         Os.setenv("PATH", "${bin.path}:${System.getenv("PATH")}", true)
         Os.setenv("PYTHONHOME", python.path, true)
         Os.setenv("LD_LIBRARY_PATH", lib, true)
-        if (BuildConfig.DEBUG) File(context.filesDir, TEST_CA).takeIf { it.isFile }?.let { File(python, "cacerts.pem").appendText(it.readText()) }
     }
 
     /** A0 Lite's command line: a new chat, saved with its first message, or the saved chat [chat] where it stopped. */
@@ -188,12 +191,13 @@ object A0Lite {
 }
 
 /**
- * Runs A0 Lite in the app's own second process (`:a0lite`, AndroidManifest.xml): Python runs once per process and
- * A0 Lite holds one chat per process, so the app ends this process to open another chat (LiteLink). Bound: it lives
- * while the app holds it. L10: while a turn runs it is also started and in the foreground (type specialUse), with a
- * notification that says what runs and has Stop, so Android does not freeze or end the turn in the background.
+ * Runs A0 Lite in a process of its own (`:a0lite`, AndroidManifest.xml): Python runs once per process and A0 Lite holds
+ * one chat per process, so another chat gets another of [A0Lite.SERVICES] (LiteLink). Bound: it lives while the app holds
+ * it. L10: while a turn runs it is also started and in the foreground (type specialUse), with a notification that says
+ * what runs and has Stop, so Android does not freeze or end the turn in the background.
  */
-class A0LiteService : Service() {
+open class A0LiteService : Service() {
+    private val note by lazy { NOTIFICATION_ID + 100 * A0Lite.SERVICES.indexOf(javaClass) }
     private var started = false
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var watch: OutputStream? = null
@@ -231,7 +235,7 @@ class A0LiteService : Service() {
         val began = System.currentTimeMillis()
         while (System.currentTimeMillis() - began < 120_000) {
             val s = LocalSocket()
-            val file = A0Lite.run(this).listFiles { f -> f.name.endsWith(".sock") }?.firstOrNull()
+            val file = Os.getenv("A0LITE_SESSION")?.let { File(A0Lite.run(this), "$it.sock") }      // A0 Lite's own word for its chat, in this process
             if (file != null && runCatching { s.connect(LocalSocketAddress(file.path, LocalSocketAddress.Namespace.FILESYSTEM)) }.isSuccess) {
                 runCatching {
                     s.use {
@@ -264,7 +268,7 @@ class A0LiteService : Service() {
                 if (working && !shown) {
                     since = System.currentTimeMillis(); doing = "Thinking"
                     try {
-                        startForegroundService(Intent(this, A0LiteService::class.java).setAction(RUN))
+                        startForegroundService(Intent(this, javaClass).setAction(RUN))
                     } catch (ex: RuntimeException) {
                         LogCollector.w("A0Lite", "no foreground service: ${ex.message}")
                     }
@@ -281,7 +285,7 @@ class A0LiteService : Service() {
             "asked" -> doing = "Thinking"
             else -> return
         }
-        if (shown) getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification())
+        if (shown) getSystemService(NotificationManager::class.java).notify(note, notification())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -295,7 +299,7 @@ class A0LiteService : Service() {
                 enableVibration(false)
             })
         try {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(note, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             shown = true
         } catch (ex: RuntimeException) {
             LogCollector.w("A0Lite", "startForeground refused: ${ex.message}")
@@ -307,7 +311,7 @@ class A0LiteService : Service() {
     }
 
     private fun notification(): Notification {
-        val stop = PendingIntent.getService(this, 0, Intent(this, A0LiteService::class.java).setAction(ACTION_STOP),
+        val stop = PendingIntent.getService(this, 0, Intent(this, javaClass).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE)
         val open = PendingIntent.getActivity(this, 0,
             Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
@@ -337,3 +341,7 @@ class A0LiteService : Service() {
         private const val WATCH = "{\"type\": \"pocket\", \"action\": \"watch\"}\n"
     }
 }
+
+/** The second and the third chat that work at the same time, each in its own process. */
+class A0LiteService2 : A0LiteService()
+class A0LiteService3 : A0LiteService()

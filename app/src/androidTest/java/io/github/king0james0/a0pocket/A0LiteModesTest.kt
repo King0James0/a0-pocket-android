@@ -58,7 +58,7 @@ class A0LiteModesTest {
             assertTrue("nothing ran before the tap: ${output(events.toList())}", !ran())
             val ask = LiteLink.asks.value.single()
             assertTrue("the question shows the command: ${ask.command}", "seq 1 12" in ask.command)
-            withContext(Dispatchers.IO) { LiteLink.answer(ask.id, false) }
+            withContext(Dispatchers.IO) { LiteLink.answer(ask, false) }
         }
         val refused = output(denied)
         assertTrue("Deny reaches the model as a refusal: $refused", "said no" in refused && "marker-a0lite-l8.txt" !in refused)
@@ -66,7 +66,7 @@ class A0LiteModesTest {
         assertTrue("no question is left", LiteLink.asks.value.isEmpty())
         val (_, allowed) = turn(id, "list the files here") {
             val ask = withTimeout(60_000) { while (LiteLink.asks.value.isEmpty()) delay(50); LiteLink.asks.value.single() }
-            withContext(Dispatchers.IO) { LiteLink.answer(ask.id, true) }
+            withContext(Dispatchers.IO) { LiteLink.answer(ask, true) }
         }
         assertTrue("Allow runs it: ${output(allowed)}", "marker-a0lite-l8.txt" in output(allowed) && "key-lines=0" in output(allowed))
     }
@@ -85,12 +85,12 @@ class A0LiteModesTest {
 
     @Test fun tokensShowPerTurnAndPerChat() = runBlocking {
         val (id, _) = turn(null, "list the files here")   // two model requests of 133 tokens each
-        assertEquals(266L, LiteLink.usage.value?.last)
-        assertEquals(266L, LiteLink.usage.value?.total)
+        assertEquals(266L, LiteLink.usage.value[id]?.last)
+        assertEquals(266L, LiteLink.usage.value[id]?.total)
         turn(id, "list the files here")
-        assertEquals("Tokens: last reply 266 · this chat 532", LiteLink.usage.value?.line())
-        turn(null, "nousage list the files here")
-        assertEquals("Tokens: last reply not reported · this chat not reported", LiteLink.usage.value?.line())
+        assertEquals("Tokens: last reply 266 · this chat 532", LiteLink.usage.value[id]?.line())
+        val (other, _) = turn(null, "nousage list the files here")
+        assertEquals("Tokens: last reply not reported · this chat not reported", LiteLink.usage.value[other]?.line())
     }
 
     @Test fun aRunningTurnIsAForegroundServiceAndItsStopEndsIt() = runBlocking {

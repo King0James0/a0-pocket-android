@@ -50,6 +50,25 @@ class ChatStoreTest {
 
         override suspend fun pause(contextId: String, paused: Boolean) {}
         override suspend fun stop(contextId: String) {}
+        override fun drop(contextId: String) { sendGate!!.completeExceptionally(PocketApiException(0, "dropped", "")); sendGate = null }
+    }
+
+    /** M1: a message that waits for its chat's place can be taken back; the one behind it goes instead, with no error on screen. */
+    @Test
+    fun aWaitingMessageCanBeTakenBack() = runBlocking {
+        val f = Fake().apply { sendGate = CompletableDeferred() }
+        val s = ChatStore(f, this, subscribe = { _, _, _ -> })
+        s.open("a")
+        launch { s.send("a", "first") }
+        repeat(3) { yield() }
+        s.send("a", "second")
+        s.unqueue("a", s.view("a").value.queue.last().key)
+        assertEquals("CONTROL: one that is not on its way drops nothing", listOf("first"), s.view("a").value.queue.map { it.text })
+        s.send("a", "third")
+        s.unqueue("a", s.view("a").value.queue.first().key)
+        repeat(10) { yield() }
+        assertEquals(listOf("third"), f.sent)
+        assertTrue(s.view("a").value.queue.isEmpty() && s.view("a").value.error == null)
     }
 
     /** E1: A0 Lite's first message fails before the chat's screen opens; the screen's first read must not wipe the reason. */

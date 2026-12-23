@@ -89,7 +89,7 @@ class A0LiteFirstSendTest {
             wait("the bubble while A0 Lite starts", 5_000) {
                 has(hasText("Starting A0 Lite")) && has(hasText(text) and !hasSetTextAction()) && !has(hasText(text) and hasSetTextAction())
             }
-            wait("the reply", 90_000) { LiteLink.usage.value?.last != null && !has(hasText("Starting A0 Lite")) }   // the chat opened and answered
+            wait("the reply", 90_000) { LiteLink.usage.value.values.any { it.last != null } && !has(hasText("Starting A0 Lite")) }   // the chat opened and answered
             assertTrue("the message is in the opened chat", has(hasText(text) and !hasSetTextAction()))
             assertTrue("the start row is gone", !has(hasText("Starting A0 Lite")))
         }
