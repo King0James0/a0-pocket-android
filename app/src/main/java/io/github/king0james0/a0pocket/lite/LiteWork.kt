@@ -31,6 +31,17 @@ class LiteWork(private val context: Context, private val tell: (JsonObject) -> U
                     fail(id, ex.message.orEmpty())
                 }
             }
+            "remember" -> thread(name = "a0lite-work") {
+                val file = LiteMemory.file(context)
+                val text = e.str("text").orEmpty()
+                try {
+                    done(id, if (e.str("forget") == "true") LiteMemory.forget(file, text) else LiteMemory.add(file, text))
+                } catch (ex: LiteMemory.Refused) {
+                    fail(id, ex.message.orEmpty())
+                } catch (_: IOException) {
+                    fail(id, "The phone could not save this.")
+                }
+            }
             else -> fail(id, "This version of the app cannot do that.")
         }
     }

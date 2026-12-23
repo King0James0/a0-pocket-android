@@ -1,6 +1,7 @@
 package io.github.king0james0.a0pocket.ui.settings
 
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -12,8 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,7 +56,7 @@ import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
  * server, and no value can hide this screen: the drawer always opens it.
  */
 @Composable
-fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> Unit, onModel: () -> Unit,
+fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> Unit, onModel: () -> Unit, onMemory: () -> Unit,
                    onSetup: (lite: Boolean) -> Unit = {}, onSwitched: () -> Unit = {}, viewModel: SettingsViewModel = viewModel()) {
     LaunchedEffect(Unit) { viewModel.refresh() }
     var paired by remember { mutableStateOf(viewModel.address().isNotBlank()) }
@@ -67,6 +71,12 @@ fun SettingsScreen(onMenu: () -> Unit, onForgotten: () -> Unit, onAbout: () -> U
                 val model by LiteModel.saved.collectAsStateWithLifecycle()
                 Title("Model for A0 Lite", model?.let { "In use: ${it.kind.label}, ${it.model}." } ?: "No model is set. A0 Lite on this phone needs one.")
                 PocketButton(text = "Set up the model", onClick = onModel, quiet = true, modifier = Modifier.fillMaxWidth())
+            }
+            PocketCard(modifier = Modifier.fillMaxWidth().clickable(onClick = onMemory)) {     // K2
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Title("Memory", "What A0 Lite remembers about you.") }
+                    Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = A0PocketColors.TextSecondary)
+                }
             }
             CommandsCard()
             LockCard()

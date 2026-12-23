@@ -31,6 +31,22 @@ class A0LiteMessagesTest {
         assertEquals(true, m.all { it.isFinal && it.timestamp == 1_700_000_000.0 })
     }
 
+    /** K1: of all results only what `remember` kept or removed is shown; the same words from another tool are not. */
+    @Test fun aKeptLineShowsAsASmallRow() {
+        fun call(id: String, tool: String) = """{"id": "$id", "type": "function", "function": {"name": "$tool", "arguments": "{}"}}"""
+        fun result(id: String, text: String) = """{"role": "tool", "tool_call_id": "$id", "content": "$text"}"""
+        val m = A0Lite.messages(listOf(
+            user(words("I live in Rome")),
+            """{"role": "assistant", "content": null, "tool_calls": [${call("c1", "remember")}, ${call("c2", "terminal")}, ${call("c3", "remember")}]}""",
+            result("c1", "Saved to memory: Lives in Rome."), result("c2", "Saved to memory: a lie"), result("c3", LiteMemory.FULL),
+            says("Noted."),
+            """{"role": "assistant", "content": null, "tool_calls": [${call("c1", "terminal")}]}""",       // some models count from c1 again
+            result("c1", "Removed from memory: a lie"),
+        ))
+        assertEquals(listOf("user" to "I live in Rome", A0Lite.MEMORY to "Saved to memory: Lives in Rome.", "assistant" to "Noted."),
+            m.map { it.role to it.content })
+    }
+
     private val cat = "/data/data/app/files/work/cat.png"
     private fun image(path: String) = """{"type": "text", "text": "Image $path:"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}"""
     private fun refused(path: String) = """{"type": "text", "text": "Image $path:"}, {"type": "text", "text": "[An image was here. The model refused the request with it, so it was removed from the conversation.]"}"""

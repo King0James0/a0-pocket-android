@@ -43,7 +43,7 @@ object A0Lite {
     const val TEST_CA = "a0lite-test-ca.pem"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
     /** The bridge; OpenAI's Responses API (P-1 = A); web search at OpenAI, Anthropic and Google (S1-S3); web pages (0.3.2). */
-    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py", "short.py")
+    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py", "short.py", "remember.py")
 
     fun home(context: Context) = File(context.filesDir, "a0lite")       // A0LITE_HOME: chats, config, the session socket
     fun work(context: Context) = File(context.filesDir, "work")         // the folder the agent works in
@@ -120,6 +120,8 @@ object A0Lite {
      * the system prompt are not shown; Restricted mode's question still shows each command before it runs. A0 Lite
      * keeps no time per message: each gets [time], the seconds when the file was last written.
      *
+     * One result is shown (K1, 0.3.2): what the `remember` tool kept or removed, as a [MEMORY] row.
+     *
      * A picture is A0 Lite's own pair of parts, `Image <path>:` and the picture (plugins/a0lite/image). Behind the user's
      * words it is the user's. Alone it is one the agent looked at, in a user message A0 Lite made: it goes with the
      * agent's next words, or in a bubble of its own while there are none.
@@ -127,10 +129,17 @@ object A0Lite {
     fun messages(lines: List<String>, time: Double = 0.0): List<PocketMessage> {
         val rows = mutableListOf<Said>()
         val seen = mutableListOf<String>()                              // the agent's pictures that wait for its next words
+        var kept = emptyList<String>()                                 // the last answer's calls of `remember`
         for (line in lines) {
             val m = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
             val role = m.str("role")
+            if (role == "tool" && m.str("tool_call_id") in kept) {
+                val text = said(role, m["content"]).text
+                if (text.startsWith(LiteMemory.SAVED) || text.startsWith(LiteMemory.REMOVED)) rows += Said(MEMORY, text, emptyList())
+            }
             if (role != "user" && role != "assistant") continue
+            if (role == "assistant") kept = (m["tool_calls"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .filter { (it["function"] as? JsonObject)?.str("name") == "remember" }.mapNotNull { it.str("id") }
             val said = said(role, m["content"])
             when {
                 role == "user" && said.files.isNotEmpty() -> rows += said
@@ -154,6 +163,8 @@ object A0Lite {
     /** What A0 Lite puts in a picture's place when the model refused it (plugins/a0lite/image/extensions/refused.py). */
     private const val REFUSED = "[An image was here."
     const val UNSEEN = "The model could not see this picture."
+    /** The role of a row that says what the memory kept or removed (LiteMemory). */
+    const val MEMORY = "memory"
 
     private fun said(role: String, content: kotlinx.serialization.json.JsonElement?): Said {
         val parts = (content as? JsonArray)?.mapNotNull { it as? JsonObject } ?: listOf(JsonObject(mapOf("text" to (content ?: JsonPrimitive("")))))

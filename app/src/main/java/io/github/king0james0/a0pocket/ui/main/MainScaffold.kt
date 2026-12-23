@@ -46,6 +46,7 @@ import io.github.king0james0.a0pocket.ui.chats.ChatThreadScreen
 import io.github.king0james0.a0pocket.ui.tasks.TaskDetailScreen
 import io.github.king0james0.a0pocket.ui.notifications.WhatsNewDialog
 import io.github.king0james0.a0pocket.ui.settings.LiteModelScreen
+import io.github.king0james0.a0pocket.ui.settings.MemoryScreen
 import io.github.king0james0.a0pocket.ui.settings.SettingsScreen
 import io.github.king0james0.a0pocket.ui.about.AboutScreen
 import io.github.king0james0.a0pocket.ui.chats.DeleteChatDialog
@@ -257,9 +258,10 @@ fun MainScaffold(onForgotten: () -> Unit = {}, onSetup: (lite: Boolean) -> Unit 
                     composable("status") {
                         SettingsScreen(onMenu = { drawerOpen = true }, onForgotten = onForgotten,
                             onAbout = { navController.navigate("about") }, onModel = { navController.navigate("model") },
-                            onSetup = onSetup, onSwitched = onSwitched)
+                            onMemory = { navController.navigate("memory") }, onSetup = onSetup, onSwitched = onSwitched)
                     }
                     composable("about") { AboutScreen(onBack = { navController.popBackStack() }) }
+                    composable("memory") { MemoryScreen(onBack = { navController.popBackStack() }) }     // K2
                     composable("model") { LiteModelScreen(onBack = { navController.popBackStack() }) }    // L5
                 }
             }

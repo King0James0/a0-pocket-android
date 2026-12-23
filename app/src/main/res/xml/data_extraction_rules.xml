@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A3 and L5: the paired server's and the model's sealed keys never leave this phone, in a cloud backup or a device transfer. -->
+<!-- A3 and L5: the paired server's and the model's sealed keys never leave this phone, in a cloud backup or a device transfer.
+     K1: nor does what A0 Lite remembers about the user (LiteMemory). -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="a0pocket_server.xml" />
         <exclude domain="sharedpref" path="a0pocket_model.xml" />
         <exclude domain="file" path="a0pocket_chatgpt.sealed" />
+        <exclude domain="file" path="a0lite/config/.a0lite/AGENTS.md" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="a0pocket_server.xml" />
         <exclude domain="sharedpref" path="a0pocket_model.xml" />
         <exclude domain="file" path="a0pocket_chatgpt.sealed" />
+        <exclude domain="file" path="a0lite/config/.a0lite/AGENTS.md" />
     </device-transfer>
 </data-extraction-rules>

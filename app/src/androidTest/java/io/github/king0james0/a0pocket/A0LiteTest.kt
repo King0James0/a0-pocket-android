@@ -90,7 +90,7 @@ class A0LiteTest {
         assertEquals("A0 Lite's files are byte-equal to the pinned release", pinned, found)
         val extensions = File(A0Lite.root(app), "extensions").listFiles { f -> f.isFile }.orEmpty().map { it.name }
         assertEquals("the app's own extensions are the only files between A0 Lite and the app",
-            listOf("browse.py", "claude.py", "gemini.py", "pocket.py", "responses.py", "search.py", "short.py", "web.py"), extensions.sorted())
+            listOf("browse.py", "claude.py", "gemini.py", "pocket.py", "remember.py", "responses.py", "search.py", "short.py", "web.py"), extensions.sorted())
         for (name in extensions) assertEquals("$name is the app's own", sha256(File(python, "app/$name")), sha256(File(A0Lite.root(app), "extensions/$name")))
     }
 
