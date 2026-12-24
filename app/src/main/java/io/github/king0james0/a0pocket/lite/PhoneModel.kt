@@ -160,7 +160,8 @@ object PhoneModel {
         val secret = ByteArray(24).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
         val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
         val process = ProcessBuilder(engine(context).path, "-m", file(context, entry).path, "--host", "127.0.0.1", "--port", "$port",
-            "--ssl-cert-file", cert.path, "--ssl-key-file", key.path, "--jinja", "-np", "1", "-c", "$CONTEXT", "-t", "${threads()}")
+            "--ssl-cert-file", cert.path, "--ssl-key-file", key.path, "--jinja", "-np", "1", "-c", "$CONTEXT", "-t", "${threads()}",
+            "--cache-ram", "256")                         // MB for the text of other chats and helpers; the engine's own limit is 8 GB
             .directory(run).redirectErrorStream(true).redirectOutput(File(run, "engine.log"))
             .apply { environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir; environment()["LLAMA_API_KEY"] = secret }
             .start()
