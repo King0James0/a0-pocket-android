@@ -3,6 +3,8 @@ package io.github.king0james0.a0pocket.chats
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import io.github.king0james0.a0pocket.api.PocketApi
 import io.github.king0james0.a0pocket.api.PocketApiException
 import io.github.king0james0.a0pocket.api.models.ChatContext
@@ -16,6 +18,8 @@ import io.github.king0james0.a0pocket.lite.LiteFiles
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.live.PocketServer
+import io.github.king0james0.a0pocket.notices.Notices
+import io.github.king0james0.a0pocket.notices.ReplyWaitService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -29,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import java.io.File
 import java.time.OffsetDateTime
@@ -51,7 +56,29 @@ object ChatsHub {
         return PocketApi(PocketServer.url ?: throw PocketApiException(0, "not_paired", "This phone is not paired yet."), { PocketServer.key }, http)
     }
 
-    private val serverStore = ChatStore(ApiBackend(::api), scope,
+    /** N1: the server's chats that got a message from this phone and whose reply the user has not seen on the screen yet. */
+    val awaited: MutableMap<String, Long> = java.util.concurrent.ConcurrentHashMap()
+    private fun await(id: String) { awaited[id] = System.currentTimeMillis() }
+
+    /** A message for the server is on its way: its chat is not in [awaited] yet. */
+    fun sendsNow() = !ConfigManager.liteMode && sending.isNotEmpty()
+
+    /** N1: a reply is ready while the app is hidden. A message that waits behind it goes now, and its reply is the one to tell of. */
+    suspend fun answered(context: Context, chat: PocketChat) {
+        if (serverStore.view(chat.id).value.queue.isNotEmpty()) serverStore.reload(chat.id)
+        if (chat.id !in awaited) Notices.answer(context, chat.id, chat.name.ifBlank { "New chat" }, lite = false)
+    }
+
+    private val server = ApiBackend(::api)
+    private val serverStore = ChatStore(object : ChatBackend by server {
+        override suspend fun history(contextId: String, beforeNo: Int?) =
+            server.history(contextId, beforeNo).also { if (!it.running && shown()) awaited -= contextId }
+        override suspend fun send(contextId: String?, text: String, attachments: List<String>) =
+            server.send(contextId, text, attachments).also { await(it.contextId) }
+        override suspend fun intervene(contextId: String, text: String, attachments: List<String>) =
+            server.intervene(contextId, text, attachments).also { await(contextId) }
+        override suspend fun stop(contextId: String) { awaited -= contextId; server.stop(contextId) }      // he knows that it ends
+    }, scope,
         subscribe = { id, guid, version -> Live.line.subscribe(id, guid, version) },
         advance = { Live.line.advance(it) })
     private val liteStore = ChatStore(LiteBackend, scope, subscribe = { _, _, _ -> })
@@ -65,10 +92,21 @@ object ChatsHub {
     val error: StateFlow<String?> = _error
 
     init {
-        scope.launch { Live.line.events.collect { serverStore.onEvent(it) } }
+        scope.launch {
+            Live.line.events.collect { e ->
+                fun has(key: String) = (e[key] as? JsonPrimitive)?.content
+                if (has("type") == "state" && has("running") == "false") {
+                    if (shown()) has("context_id")?.let { awaited -= it } else ReplyWaitService.ended.trySend(Unit)
+                }
+                serverStore.onEvent(e)
+            }
+        }
         LiteLink.relay(liteStore, scope)
         scope.launch { LiteLink.waits.drop(1).collect { if (ConfigManager.liteMode) refresh() } }      // the list says which chats wait
     }
+
+    /** The app is on the screen, so an open chat's reply is seen there. */
+    private fun shown() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
     suspend fun refresh() {
         if (ConfigManager.liteMode) {
@@ -138,12 +176,12 @@ object ChatsHub {
             withContext(Dispatchers.IO) { LiteLink.create(text.ifEmpty { files.joinToString { it.name } }) }
                 .also { made -> scope.launch { liteStore.send(made, text, names) } }       // it can wait: the chat opens now and shows it
         } else if (files.isEmpty()) {
-            api().chatSend(null, text).contextId
+            api().chatSend(null, text).contextId.also(::await)
         } else {
             val made = api().chatCreate().chat.id
             val names = upload(context, made, files, key = "")
             api().chatSend(made, text, names)
-            made
+            made.also(::await)
         }
         refresh()                                      // no draft to clear: the text left it with the tap on Send (R9)
         id

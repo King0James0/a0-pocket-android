@@ -83,6 +83,9 @@ class LiveLineTest {
         l.onForeground(); until { l.state.value == LineState.Live }
         l.onBackground(); delay(50); l.onForeground(); delay(400)
         assertEquals(LineState.Live, l.state.value)                     // back within the delay: kept
+        l.keep = true; l.onBackground(); delay(400)
+        assertEquals("N1: a reply is awaited", LineState.Live, l.state.value)
+        l.keep = false
         l.onBackground(); until { l.state.value == LineState.Off }
         assertTrue(log.last() == "close")                               // CONTROL: away longer: dropped
     }

@@ -42,6 +42,7 @@ import io.github.king0james0.a0pocket.chats.Queued
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
+import io.github.king0james0.a0pocket.ui.notifications.AskForNotices
 import io.github.king0james0.a0pocket.ui.notifications.BellAction
 import io.github.king0james0.a0pocket.ui.theme.LocalPocket
 import io.github.king0james0.a0pocket.ui.theme.PocketSize
@@ -189,7 +190,8 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
             }
             view.error?.let { Text(it, color = c.danger, style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = PocketSize.gutter)) }
-            if (ConfigManager.liteMode) LitePanel(contextId, view.running)
+            AskForNotices(view.running)
+            if (ConfigManager.liteMode) LitePanel(contextId)
             val uploads by ChatsHub.uploads.collectAsStateWithLifecycle()
             Composer(contextId = contextId, running = view.running, paused = view.paused, uploading = uploads[contextId],
                 middle = { if (ConfigManager.liteMode) LiteButton(contextId, it, onModel) },

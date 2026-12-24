@@ -67,6 +67,8 @@ class LiveLine(
     private var current: LiveSocket? = null
     private var subscription: JsonObject? = null
     private val networkBack = Channel<Unit>(Channel.CONFLATED)
+    /** N1: a reply the user waits for holds the line after the app left the screen (ReplyWaitService). */
+    @Volatile var keep = false
 
     fun onForeground() {
         drop?.cancel()
@@ -79,7 +81,7 @@ class LiveLine(
         if (drop?.isActive == true) return
         drop = scope.launch {
             delay(dropAfterMs)
-            stop()
+            if (!keep) stop()
         }
     }
 

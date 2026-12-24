@@ -49,6 +49,7 @@ import io.github.king0james0.a0pocket.R
 import io.github.king0james0.a0pocket.api.models.PocketTask
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketCard
+import io.github.king0james0.a0pocket.ui.notifications.AskForNotices
 import io.github.king0james0.a0pocket.ui.notifications.BellAction
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
 import io.github.king0james0.a0pocket.ui.theme.a0PocketSwitchColors
@@ -66,6 +67,7 @@ fun TasksScreen(
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<PocketTask?>(null) }
+    AskForNotices(tasks.isNotEmpty())
 
     // The composer and the detail have their own ViewModel, so this list reloads each time it shows again.
     val lifecycleOwner = LocalLifecycleOwner.current

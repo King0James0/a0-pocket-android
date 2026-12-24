@@ -4,8 +4,8 @@ import io.github.king0james0.a0pocket.api.models.PocketInboxRow
 
 /** The what-is-new list's words and where a row leads (A8), kept apart from Compose for the unit tests. */
 object WhatsNewText {
-    /** Option C: shown once at the top of the list, so nobody waits for a notification that never comes. */
-    const val NO_PUSH = "The phone shows no notification while the app is closed. New items wait here."
+    /** At the top of the list, so nobody waits for a notice that never comes (N3: only a task's result gives one). */
+    const val NO_PUSH = "When the app is closed, the phone shows a notice for the result of a task. It can come some minutes late. Other new items wait here."
 
     sealed interface Target {
         data class Chat(val contextId: String) : Target

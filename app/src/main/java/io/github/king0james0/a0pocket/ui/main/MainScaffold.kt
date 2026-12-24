@@ -30,6 +30,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -40,6 +42,9 @@ import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.inbox.WhatsNewText
 import io.github.king0james0.a0pocket.live.Live
+import io.github.king0james0.a0pocket.live.PocketServer
+import io.github.king0james0.a0pocket.notices.Notices
+import io.github.king0james0.a0pocket.notices.TaskWatch
 import io.github.king0james0.a0pocket.ui.chat.ChatDrawerContent
 import io.github.king0james0.a0pocket.ui.chat.ChatHistoryScreen
 import io.github.king0james0.a0pocket.ui.chats.ChatThreadScreen
@@ -146,6 +151,30 @@ fun MainScaffold(onForgotten: () -> Unit = {}, onSetup: (lite: Boolean) -> Unit 
         ConfigManager.activeChatContext = ""
         ConfigManager.composingNewChat = true
         navigate(ROUTE_CHAT)
+    }
+    // N1-N3: a tapped notice opens its chat or task; one of the other path (server or A0 Lite) changes to that path first
+    val tapped by Notices.open.collectAsStateWithLifecycle()
+    LaunchedEffect(tapped) {
+        val to = tapped ?: return@LaunchedEffect
+        if (!to.lite && PocketServer.url == null) return@LaunchedEffect Unit.also { Notices.open.value = null }      // disconnected meanwhile
+        if (to.lite != ConfigManager.liteMode) {
+            ConfigManager.liteMode = to.lite
+            return@LaunchedEffect onSwitched()                 // the new screen of that path finds the notice again
+        }
+        Notices.open.value = null
+        when (val target = to.target) {
+            is WhatsNewText.Target.Chat -> openChat(target.contextId)
+            is WhatsNewText.Target.Task -> navController.navigate("tasks/one/${target.uuid}")
+            WhatsNewText.Target.Nothing -> Unit
+        }
+    }
+    LifecycleResumeEffect(openId) {
+        if (openId.isNotBlank()) Notices.seen(context, openId)
+        onPauseOrDispose {}
+    }
+    LifecycleStartEffect(Unit) {
+        TaskWatch.refresh()
+        onStopOrDispose {}
     }
     // D1 (James, 2026-12-22: a swipe lost him a chat): the drawer, the Chats list and Archived ask first
     var deleting by remember { mutableStateOf<String?>(null) }

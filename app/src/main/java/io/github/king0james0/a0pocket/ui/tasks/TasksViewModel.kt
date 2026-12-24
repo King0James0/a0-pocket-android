@@ -6,6 +6,7 @@ import io.github.king0james0.a0pocket.api.PocketApi
 import io.github.king0james0.a0pocket.api.models.PocketSchedule
 import io.github.king0james0.a0pocket.api.models.PocketTask
 import io.github.king0james0.a0pocket.chats.ChatsHub
+import io.github.king0james0.a0pocket.notices.TaskWatch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,7 +36,7 @@ class TasksViewModel(private val api: () -> PocketApi = ChatsHub::api) : ViewMod
         viewModelScope.launch {
             _loading.value = true
             runCatching { api().tasksList().tasks }
-                .onSuccess { _tasks.value = it; _notice.value = null }
+                .onSuccess { _tasks.value = it; _notice.value = null; TaskWatch.learn(it) }
                 .onFailure { _notice.value = TaskText.refusal(it) }
             _loading.value = false
         }

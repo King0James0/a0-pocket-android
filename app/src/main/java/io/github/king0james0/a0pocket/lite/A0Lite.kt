@@ -19,6 +19,7 @@ import android.system.Os
 import io.github.king0james0.a0pocket.MainActivity
 import io.github.king0james0.a0pocket.R
 import io.github.king0james0.a0pocket.api.models.PocketMessage
+import io.github.king0james0.a0pocket.notices.Notices
 import io.github.king0james0.a0pocket.python.PythonRuntime
 import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.serialization.json.Json
@@ -173,6 +174,14 @@ object A0Lite {
         }
     }
 
+    /** The name of the saved chat in [dir]: A0 Lite's own title, else its first words, else what the app wrote at its start. */
+    fun title(dir: File): String {
+        val meta = runCatching { Json.parseToJsonElement(File(dir, "meta.json").readText()).jsonObject }.getOrNull()
+        val first = messages(lines(dir)).firstOrNull { it.role == "user" }
+            ?.let { it.content.ifEmpty { it.attachments.firstOrNull()?.substringAfterLast('/') } }.orEmpty()
+        return (meta?.str("title") ?: first.ifEmpty { meta?.str("last").orEmpty() }).lineSequence().firstOrNull().orEmpty().take(60)
+    }
+
     private data class Said(val role: String, val text: String, val pictures: List<String>, val files: List<String> = emptyList())
 
     /** What pictures.py says of a picture it saved. */
@@ -280,7 +289,12 @@ open class A0LiteService : Service() {
         val text = e.str("text").orEmpty()
         when (e.str("event")) {
             "busy" -> {
-                working = (e["running"] as? JsonPrimitive)?.booleanOrNull == true
+                val was = working
+                fun says(key: String) = (e[key] as? JsonPrimitive)?.booleanOrNull == true
+                working = says("running")
+                if (was && !working && !says("stopped")) Os.getenv("A0LITE_SESSION")?.let {                      // N2
+                    Notices.answer(this, it, A0Lite.title(File(A0Lite.chats(this), it)), lite = true, failed = says("failed"))
+                }
                 if (working && !shown) {
                     since = System.currentTimeMillis(); doing = "Thinking"
                     try {

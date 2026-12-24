@@ -1,9 +1,5 @@
 package io.github.king0james0.a0pocket.ui.chats
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +21,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,19 +48,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * What only an A0 Lite chat shows above the composer: each command that waits for Allow or Deny (L8). While a turn runs
- * it asks once for the notification permission, so the long-task notification (L10, A0LiteService) can show.
- */
+/** What only an A0 Lite chat shows above the composer: each command that waits for Allow or Deny (L8). */
 @Composable
-fun LitePanel(contextId: String, running: Boolean) {
-    val context = LocalContext.current
+fun LitePanel(contextId: String) {
     val asks by LiteLink.asks.collectAsStateWithLifecycle()
-    val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    LaunchedEffect(running) {
-        if (running && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-            notify.launch(Manifest.permission.POST_NOTIFICATIONS)
-    }
     val waits by LiteLink.waits.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth().padding(horizontal = PocketSize.gutter), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         waits[contextId]?.let { Text(it, color = LocalPocket.current.textSecondary, style = MaterialTheme.typography.bodyMedium) }     // M1

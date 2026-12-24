@@ -18,6 +18,8 @@ import io.github.king0james0.a0pocket.ui.lock.AppLock
 import io.github.king0james0.a0pocket.lite.LiteBackend
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.lite.LiteModel
+import io.github.king0james0.a0pocket.notices.Notices
+import io.github.king0james0.a0pocket.notices.TaskWatch
 import io.github.king0james0.a0pocket.pairing.ServerStore
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.util.LogCollector
@@ -39,6 +41,7 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         if (":a0lite" in getProcessName()) return    // A0 Lite's own processes (A0LiteService) run Python only
         LiteLink.init(this)
         LiteBackend.init(this)
+        TaskWatch.init(this)
         installBouncyCastle()
         ServerStore.init(this)                       // A3: the kept server, before the first screen asks isConfigured()
         // Option C (A2): a live line only while the app is on screen. ProcessLifecycleOwner's ON_STOP
@@ -56,9 +59,15 @@ class A0PocketApplication : Application(), ImageLoaderFactory {
         // B4: a new what-is-new item while the app is open plays the phone's notification sound (Settings switch).
         CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
             Live.inbox.rings.collect {
+                if (!Notices.onScreen(this@A0PocketApplication)) return@collect        // N1 keeps the line then; N3 has its own notice
                 if (ConfigManager.newItemSound) Chime.play(this@A0PocketApplication)
                 else LogCollector.i("Chime", "new item: sound is off in Settings")
             }
+        }
+
+        // N3: a result that came while the app is on the screen needs no notice
+        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+            Live.inbox.items.collect { if (!ConfigManager.demoMode && Notices.onScreen(this@A0PocketApplication)) TaskWatch.seen(it) }
         }
 
         // Demo mode (A10): the paired server is the in-app demo. No download: the demo needs no network.

@@ -17,6 +17,7 @@ import io.github.king0james0.a0pocket.chats.ChatBackend
 import io.github.king0james0.a0pocket.chats.ChatStore
 import io.github.king0james0.a0pocket.chats.PAGE
 import io.github.king0james0.a0pocket.config.ConfigManager
+import io.github.king0james0.a0pocket.notices.Notices
 import io.github.king0james0.a0pocket.python.PythonRuntime
 import io.github.king0james0.a0pocket.util.LogCollector
 import kotlinx.coroutines.CoroutineScope
@@ -443,10 +444,7 @@ object LiteLink {
     fun chats(): List<PocketChat> = A0Lite.chats(app).listFiles().orEmpty().filter { File(it, "meta.json").isFile }.map { dir ->
         val meta = runCatching { Json.parseToJsonElement(File(dir, "meta.json").readText()).jsonObject }.getOrNull()
         val file = File(dir, "messages.jsonl")
-        val first = A0Lite.messages(A0Lite.lines(dir)).firstOrNull { it.role == "user" }
-            ?.let { it.content.ifEmpty { it.attachments.firstOrNull()?.substringAfterLast('/') } }.orEmpty()
-        val waits = if (waiting(dir.name)) "Waiting: " else ""
-        PocketChat(dir.name, name = waits + (meta?.str("title") ?: first.ifEmpty { meta?.str("last").orEmpty() }).lineSequence().firstOrNull().orEmpty().take(60),
+        PocketChat(dir.name, name = (if (waiting(dir.name)) "Waiting: " else "") + A0Lite.title(dir),
             createdAt = meta?.str("created").orEmpty(),
             lastMessage = Instant.ofEpochMilli(maxOf(dir.lastModified(), file.lastModified())).atOffset(ZoneOffset.UTC).toString(),
             running = running(dir.name))
@@ -507,6 +505,8 @@ object LiteLink {
                 put("context_id", id); put("type", type)
                 fields.forEach { (k, v) -> if (v is Number) put(k, v) else if (v is Boolean) put(k, v) else put(k, v.toString()) }
             })
+            // N2: the process went away under a turn, so its service cannot say it
+            fun lost() { if (store.view(id).value.running) Notices.answer(app, id, A0Lite.title(File(A0Lite.chats(app), id)), lite = true, failed = true) }
             fun note(sentence: String) { errors[id] = sentence; store.note(id, sentence); LogCollector.w("A0Lite", sentence) }
             val text = e.str("text").orEmpty()
             // a new turn clears the last sentence; the end of the wait for a model (its answer, or the turn's end) clears that one
@@ -523,10 +523,11 @@ object LiteLink {
                 "error" -> note(text)
                 "waiting" -> if (session(id)?.phone != true) note("A0 Lite cannot reach the model ($text). $WAITS")
                 else {                                     // X2: the engine is gone; the next message starts a new one
+                    lost()
                     scope.launch { lock.withLock { session(id)?.let { end(it) } }; event("state", "running" to false); note(PhoneModel.STOPPED) }
                 }
                 "blind" -> note(BLIND)
-                "gone" -> { event("state", "running" to false); note("A0 Lite stopped. Send a message to start it again.") }
+                "gone" -> { lost(); event("state", "running" to false); note("A0 Lite stopped. Send a message to start it again.") }
             }
             if (e.str("event") in setOf("state", "result", "say", "busy")) {
                 live.remove(id)

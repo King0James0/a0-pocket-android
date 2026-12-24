@@ -280,7 +280,8 @@ async def gate(call: Call) -> None:
 
 @on(after, "extensions.agent.turn")
 def ended(call: Call) -> None:
-    emit("busy", running=False, stopped=isinstance(call.exception, asyncio.CancelledError))
+    stopped = isinstance(call.exception, asyncio.CancelledError)
+    emit("busy", running=False, stopped=stopped, failed=bool(call.exception) and not stopped)
 
 
 @on(after, "extensions.agent.state")

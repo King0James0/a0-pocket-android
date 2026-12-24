@@ -7,6 +7,7 @@ import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.live.Live
 import io.github.king0james0.a0pocket.live.PocketServer
+import io.github.king0james0.a0pocket.notices.TaskWatch
 import io.github.king0james0.a0pocket.pairing.ServerStore
 import io.github.king0james0.a0pocket.ssh.SshClient
 import io.github.king0james0.a0pocket.ssh.SshTarget
@@ -55,6 +56,8 @@ class SettingsViewModel : ViewModel() {
             SshClient.disconnect()
             ServerStore.clear()                          // A3: the sealed server, its Keystore key and the memory (demo too)
             ConfigManager.forgetServer()
+            ChatsHub.awaited.clear()
+            TaskWatch.clear()                            // N3: no alarm for a server that is gone
             done(agreed)
         }
     }

@@ -205,7 +205,7 @@ class WalkTest {
     /** The bell in the open chat's top bar opens the what-is-new list; Back returns to the chat. */
     private fun whatIsNew() {
         ui.onNode(hasContentDescription("What is new", substring = true)).performClick()
-        see("The phone shows no notification while the app is closed.")
+        see("When the app is closed, the phone shows a notice for the result of a task.")
         ui.onNodeWithContentDescription("Back").performClick()
     }
 }

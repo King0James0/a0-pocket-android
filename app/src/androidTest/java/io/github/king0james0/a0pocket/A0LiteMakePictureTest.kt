@@ -190,7 +190,7 @@ class A0LiteMakePictureTest {
         val chat = runBlocking { LiteBackend.send(null, make("a fox"), emptyList()).contextId }
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.3f)) { PocketTheme(dark = true) {
-                Column(Modifier.verticalScroll(rememberScrollState())) { LitePanel(chat, running = false); Pictures() }
+                Column(Modifier.verticalScroll(rememberScrollState())) { LitePanel(chat); Pictures() }
             } }
         }
         fun see(text: String) = ui.waitUntil(30_000) { ui.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }

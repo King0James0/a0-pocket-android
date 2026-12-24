@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- L10: a task of A0 Lite on the phone keeps running while the app is in the background -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- N3: a restart of the phone drops the alarm for the next task -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature android:name="android.hardware.camera" android:required="true" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -90,6 +92,30 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="An AI agent that the user started runs commands on this phone until its task ends or the user presses Stop." />
         </service>
+
+        <!-- N1: the user sent a message to the server and left the app: the line stays until the reply is there -->
+        <service
+            android:name=".notices.ReplyWaitService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="The user sent a message to an AI agent on their own server and waits for its reply, which can take many minutes." />
+        </service>
+
+        <!-- N3: the results of the server's scheduled tasks (notices/TaskWatch) -->
+        <service
+            android:name=".notices.TaskWatchJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver
+            android:name=".notices.TaskWakeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <provider
             android:name="androidx.core.content.FileProvider"
