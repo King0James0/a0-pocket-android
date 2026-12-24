@@ -23,17 +23,22 @@ With Agent Zero on your server:
 
 - **Chats:** your Agent Zero chats, new chats, replies as they arrive, and attachments.
 - **Tasks:** Agent Zero's scheduled tasks: see them, make or delete one, run one now, turn one on or off, and read its last result.
-- **What is new:** replies and task results that ended while the app was closed wait in one list for your next open.
+- **Notices:** the phone tells you when a reply you wait for is ready, and when a scheduled task has a result. Android can bring a task's notice some minutes late.
+- **What is new:** task results and Agent Zero's own notifications in one list.
 
 With A0 Lite on the phone:
 
 - **Chat, write and plan** with the model you chose: Claude, OpenAI, a ChatGPT plan, Gemini, Grok, your own model server, or a model on the phone.
-- **Files:** give it photos, videos, voice notes and files. The pictures and files that it makes show in the chat. Not every model can see pictures; the app tells you when yours cannot.
-- **Web search with sources** with Claude, OpenAI, a ChatGPT plan or Gemini. Your provider can bill searches.
+- **Up to three chats at the same time.** The model on the phone works on one chat at a time. A notice tells you when a reply is ready.
+- **Files:** give it photos, videos, voice notes and files. It reads PDF, Word, Excel and PowerPoint files. The pictures and files that it makes show in the chat. Not every model can see pictures; the app tells you when yours cannot.
+- **Web search with sources, and web pages,** with every model. Claude, OpenAI, a ChatGPT plan and Gemini search at the provider, which can bill it. With any other model the search is free: it uses DuckDuckGo, Bing, Brave or Yahoo from your phone.
+- **Memory:** it remembers what you tell it about yourself for later chats. You see, change and delete each line in Settings, Memory.
+- **Pictures:** with a key from Google or OpenAI it makes real pictures. The company bills them, so the app asks you before each one.
+- **Helpers:** it can give parts of a long job, or the parts of a long document, to helper agents.
 - **Commands in the app's own folder:** it can make and read files and run Python. The app shows you each command, and by default it waits for your OK.
 - **A model on the phone:** download Qwen3.5 0.8B (507 MB) in the app. It needs no key and works with no network. It is slower than an online model and makes more mistakes.
 
-A0 Lite on a phone cannot do everything that it can do on a computer. There is no package installer, no git and no compiler, and it cannot see other apps' data.
+A0 Lite on a phone cannot do everything that it can do on a computer. There is no package installer, no git and no compiler. It cannot see other apps' data, log in to websites, click buttons or fill in forms.
 
 With both:
 
@@ -72,7 +77,7 @@ A0 Lite does not need this. Install the plugin in Agent Zero first (see the plug
 
 ## What it does not do
 
-- No notification while the app is closed. New replies and task results wait in the "What is new" list.
+- No push service. The app itself asks your server, and only while a reply is open or a scheduled task exists; other news waits in the "What is new" list.
 - No plain `http://` to any other computer, and no "trust any certificate" switch. Only a model app on the phone itself (`127.0.0.1`) can use `http://`, with a warning, or a certificate of its own that you trust by its fingerprint.
 - It does not talk to Agent Zero without the plugin, and it does not change any of Agent Zero's own files.
 - One Agent Zero server at a time.
@@ -80,12 +85,13 @@ A0 Lite does not need this. Install the plugin in Agent Zero first (see the plug
 ## Privacy
 
 - **HTTPS only.** Cleartext traffic is off in the app's network rules, except to the phone itself (`127.0.0.1`). A release build trusts only the phone's system certificates, plus the one certificate of a model app on the phone that you trust yourself.
-- **Your keys stay on the phone.** Pairing gives the phone its own key; the plugin stores only a SHA-256 of it. The phone keeps that key, the server address, and A0 Lite's model key or ChatGPT sign-in sealed with a key from Android's Keystore. They are left out of cloud backups and device transfers.- **No tracking.** There is no telemetry, and nothing goes to the maker of A0 Pocket.
+- **Your keys stay on the phone.** Pairing gives the phone its own key; the plugin stores only a SHA-256 of it. The phone keeps that key, the server address, and A0 Lite's model key or ChatGPT sign-in sealed with a key from Android's Keystore. They are left out of cloud backups and device transfers.
+- **No tracking.** There is no telemetry, and nothing goes to the maker of A0 Pocket.
 - **With Agent Zero on your server,** your messages and files go to your own server only. Your server then talks to the models you set up there.
-- **With A0 Lite,** your messages, the files you add and the output of commands go to the model provider you chose. With a model on the phone, your messages stay on the phone. A command that the agent runs can also reach a website.
+- **With A0 Lite,** your messages, the files you add and the output of commands go to the model provider you chose, and what A0 Lite remembers about you goes there with every chat. With a model on the phone, your messages stay on the phone, but web searches and web pages still use the internet. A free web search goes to DuckDuckGo, Bing, Brave or Yahoo; a website that A0 Lite reads sees a visit from your phone. A picture request goes to the picture company you chose. A command that the agent runs can also reach a website.
 - **Voice notes in A0 Lite** go to Gemini as sound, or to OpenAI to be written out if you use an OpenAI API key. With any other model, your phone's own speech service writes them out; on some phones that service sends the sound to its maker.
 - **The model on the phone** is downloaded from Hugging Face, when you ask for it.
-- **Permissions:** the camera (the pairing QR code, photos and videos), the microphone (voice messages and the sound of videos) and notifications (while a voice note records or A0 Lite works). The app asks for each one the first time you use that feature. Attachments and the profile photo use Android's own picker, so the app gets only the file you pick.
+- **Permissions:** the camera (the pairing QR code, photos and videos), the microphone (voice messages and the sound of videos) and notifications (a reply or a task result is ready, a voice note records, A0 Lite works). The app asks for each one the first time you use that feature. It also starts for a moment after a restart of the phone, to set the time of the next task's notice; with no task it does nothing. Attachments and the profile photo use Android's own picker, so the app gets only the file you pick.
 
 ## Build from source
 

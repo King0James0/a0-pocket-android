@@ -54,14 +54,13 @@ object LiteModelText {
     const val PICTURES = "A0 Lite can make real pictures with a key from Google or OpenAI. Each picture costs money there. " +
         "Without a key it draws simple pictures with code."
 
-    /** T1: what a web search and a written-out voice note cost, from the providers' own pages on 2026-12-21. */
-    fun price(kind: Kind): String? = when (kind) {
-        Kind.OPENAI -> "A0 Lite can search the web at OpenAI: \$10 for 1,000 searches, plus tokens. OpenAI writes out your voice notes: \$0.0045 a minute."
+    /** What the provider can bill beside the tokens. No price: "prices change too much, we should not track or display price" (James, 2026-12-22). */
+    fun extras(kind: Kind): String? = when (kind) {
+        Kind.OPENAI -> "A0 Lite can search the web at OpenAI, and OpenAI writes out your voice notes. OpenAI can bill both."
         Kind.CHATGPT -> "A0 Lite can search the web at OpenAI, if your plan allows it. Searches count against your plan's usage limits."
-        Kind.CLAUDE -> "A0 Lite can search the web at Anthropic: \$10 for 1,000 searches, plus tokens."
-        Kind.GEMINI -> "A0 Lite can search the web at Google: with Gemini 3 and newer, 5,000 searches a month are free, then \$14 for 1,000. " +
-            "A voice note or a video uses tokens."
-        Kind.GROK, Kind.OWN -> "This provider has no web search in A0 Lite."
+        Kind.CLAUDE -> "A0 Lite can search the web at Anthropic. Anthropic can bill it."
+        Kind.GEMINI -> "A0 Lite can search the web at Google. Google can bill it. A voice note or a video uses tokens."
+        Kind.GROK, Kind.OWN -> "With this provider, A0 Lite searches the web with DuckDuckGo, Bing, Brave or Yahoo."
         Kind.PHONE -> null
     }
 
@@ -74,7 +73,7 @@ object LiteModelText {
         Kind.CHATGPT -> "Uses your ChatGPT Plus or Pro plan instead of an API key. What A0 Lite does counts against your " +
             "plan's usage limits, which ChatGPT shares among all the apps you allow."
         Kind.GEMINI -> "Make a key at aistudio.google.com. Google AI Pro and Ultra plans include monthly Google Cloud " +
-            "credits for the Gemini API: in AI Studio, set up prepaid billing (a first deposit, usually \$5), then apply " +
+            "credits for the Gemini API: in AI Studio, set up prepaid billing (a first deposit), then apply " +
             "the credits on your Google Developer Program benefits page."
         Kind.GROK -> "Make a key at console.x.ai."
         Kind.OWN -> "A server that speaks OpenAI's chat-completions API (vLLM, llama.cpp, LM Studio, Ollama and others), " +
@@ -238,7 +237,7 @@ fun LiteModelScreen(onBack: () -> Unit) {
                 })
             }
             if (kind != Kind.PHONE) Text(LiteModelText.COST, color = A0PocketColors.TextPrimary, fontSize = 13.sp)
-            LiteModelText.price(kind)?.let { Text(it, color = A0PocketColors.TextPrimary, fontSize = 13.sp) }
+            LiteModelText.extras(kind)?.let { Text(it, color = A0PocketColors.TextPrimary, fontSize = 13.sp) }
             Pictures()
         }
     }
