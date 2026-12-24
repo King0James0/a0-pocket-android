@@ -44,7 +44,7 @@ object A0Lite {
     fun process(slot: Int) = if (slot == 0) ":a0lite" else ":a0lite${slot + 1}"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
     /** The bridge; OpenAI's Responses API (P-1 = A); web search at OpenAI, Anthropic and Google (S1-S3); web pages (0.3.2). */
-    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py", "short.py", "remember.py")
+    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py", "short.py", "remember.py", "pictures.py")
 
     fun home(context: Context) = File(context.filesDir, "a0lite")       // A0LITE_HOME: chats, config, the session socket
     fun work(context: Context) = File(context.filesDir, "work")         // the folder the agent works in
@@ -76,6 +76,10 @@ object A0Lite {
             val key = if (it.kind == LiteModel.Kind.CHATGPT) ChatGpt.account.value?.access.orEmpty() else it.key   // L6: the app renews it (LiteLink)
             Os.setenv(it.kind.variable, key, true)
             Os.setenv("A0POCKET_CERT", it.cert, true)                      // X1: pocket.py trusts it for 127.0.0.1 alone
+        }
+        LiteModel.picturesBy()?.let {                                              // G1: pictures.py offers its tool only with these
+            Os.setenv("A0POCKET_PICTURES", "${it.kind.id} ${it.url}", true)
+            Os.setenv("A0POCKET_PICTURE_KEY", it.key, true)                        // KEY in its name: never in the shell
         }
         val plugins = (config["plugins"] as? JsonObject).orEmpty() + turnedOff.associateWith { JsonPrimitive(false) }
         file.writeText(JsonObject(config + ("plugins" to JsonObject(plugins))).toString())
@@ -129,7 +133,8 @@ object A0Lite {
      * the system prompt are not shown; Restricted mode's question still shows each command before it runs. A0 Lite
      * keeps no time per message: each gets [time], the seconds when the file was last written.
      *
-     * One result is shown (K1, 0.3.2): what the `remember` tool kept or removed, as a [MEMORY] row.
+     * Two results are shown (0.3.2): what the `remember` tool kept or removed (K1), as a [MEMORY] row, and a picture of
+     * `make_picture` (G2), which goes with the agent's next words as one it looked at does.
      *
      * A picture is A0 Lite's own pair of parts, `Image <path>:` and the picture (plugins/a0lite/image). Behind the user's
      * words it is the user's. Alone it is one the agent looked at, in a user message A0 Lite made: it goes with the
@@ -138,17 +143,19 @@ object A0Lite {
     fun messages(lines: List<String>, time: Double = 0.0): List<PocketMessage> {
         val rows = mutableListOf<Said>()
         val seen = mutableListOf<String>()                              // the agent's pictures that wait for its next words
-        var kept = emptyList<String>()                                 // the last answer's calls of `remember`
+        var called = emptyMap<String?, String?>()                       // the last answer's calls: id -> tool
         for (line in lines) {
             val m = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
             val role = m.str("role")
-            if (role == "tool" && m.str("tool_call_id") in kept) {
-                val text = said(role, m["content"]).text
-                if (text.startsWith(LiteMemory.SAVED) || text.startsWith(LiteMemory.REMOVED)) rows += Said(MEMORY, text, emptyList())
+            if (role == "tool") when (called[m.str("tool_call_id")]) {
+                "remember" -> said(role, m["content"]).text.let {
+                    if (it.startsWith(LiteMemory.SAVED) || it.startsWith(LiteMemory.REMOVED)) rows += Said(MEMORY, it, emptyList())
+                }
+                "make_picture" -> MADE.matchEntire(said(role, m["content"]).text)?.let { seen += it.groupValues[1] }
             }
             if (role != "user" && role != "assistant") continue
-            if (role == "assistant") kept = (m["tool_calls"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-                .filter { (it["function"] as? JsonObject)?.str("name") == "remember" }.mapNotNull { it.str("id") }
+            if (role == "assistant") called = (m["tool_calls"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+                .associate { it.str("id") to (it["function"] as? JsonObject)?.str("name") }
             val said = said(role, m["content"])
             when {
                 role == "user" && said.files.isNotEmpty() -> rows += said
@@ -168,6 +175,8 @@ object A0Lite {
 
     private data class Said(val role: String, val text: String, val pictures: List<String>, val files: List<String> = emptyList())
 
+    /** What pictures.py says of a picture it saved. */
+    private val MADE = Regex("The picture is saved as (.+)\\. The chat shows it\\.")
     private val PICTURE = Regex("^Image (.+):$")
     /** What A0 Lite puts in a picture's place when the model refused it (plugins/a0lite/image/extensions/refused.py). */
     private const val REFUSED = "[An image was here."
@@ -288,7 +297,8 @@ open class A0LiteService : Service() {
             "unwork" -> return work.stop(e)
             "state" -> if (text.isNotBlank()) doing = text else return
             "tool" -> doing = RUNNING
-            "ask" -> doing = "A command waits for your answer. Open the app to allow or deny it."
+            "ask" -> doing = if (e.str("bill").isNullOrEmpty()) "A command waits for your answer. Open the app to allow or deny it."
+                else "A picture waits for your answer. Open the app."
             "asked" -> doing = "Thinking"
             else -> return
         }

@@ -47,6 +47,21 @@ class A0LiteMessagesTest {
             m.map { it.role to it.content })
     }
 
+    /** G2: a made picture goes with the next words, by the sentence pictures.py really writes; another tool cannot show one. */
+    @Test fun aMadePictureGoesWithTheNextWords() {
+        fun call(id: String, tool: String) = """{"id": "$id", "type": "function", "function": {"name": "$tool", "arguments": "{}"}}"""
+        fun result(id: String, text: String) = """{"role": "tool", "tool_call_id": "$id", "content": "$text"}"""
+        val python = java.io.File("src/main/python-app/pictures.py").readText()
+        fun saved(path: String) = Regex("return f\"(The picture is saved as .*?)\"").find(python)!!.groupValues[1].replace(Regex("\\{.*\\}"), path)
+        val m = A0Lite.messages(listOf(
+            user(words("a fox")),
+            """{"role": "assistant", "content": null, "tool_calls": [${call("c1", "make_picture")}, ${call("c2", "terminal")}, ${call("c3", "make_picture")}]}""",
+            result("c1", saved("pictures/a-fox.png")), result("c2", saved("other.png")), result("c3", "Google did not make the picture: no"),
+            says("Here."),
+        ))
+        assertEquals(listOf("user" to emptyList(), "assistant" to listOf("pictures/a-fox.png")), m.map { it.role to it.attachments })
+    }
+
     private val cat = "/data/data/app/files/work/cat.png"
     private fun image(path: String) = """{"type": "text", "text": "Image $path:"}, {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}}"""
     private fun refused(path: String) = """{"type": "text", "text": "Image $path:"}, {"type": "text", "text": "[An image was here. The model refused the request with it, so it was removed from the conversation.]"}"""

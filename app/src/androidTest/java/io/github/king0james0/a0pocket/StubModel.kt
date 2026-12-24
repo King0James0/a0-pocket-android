@@ -110,6 +110,7 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
         val asked = Json.parseToJsonElement(String(body)).jsonObject
         bodies += path to asked
         noSearch?.let { said -> if (Regex("\"type\": ?\"web_search|googleSearch").containsMatchIn(String(body))) return send(out, "400 Bad Request", "application/json", """{"error":$said}""") }
+        if ("/images/" in path || path.endsWith(":generateContent")) return paint(path, String(body), input, out)
         if ("btc price" in String(body)) when {                              // S1-S3
             path.endsWith("/responses") -> return stream(out, SEARCH_OPENAI)
             ":streamGenerateContent" in path -> return stream(out, if (noSearch == null) SEARCH_GEMINI else GEMINI)
@@ -160,6 +161,24 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
             event(buildJsonObject { putJsonArray("choices") {}; putJsonObject("usage") { put("prompt_tokens", 111); put("completion_tokens", 22); put("total_tokens", 133) } })
         out.write("data: [DONE]\n\n".toByteArray())
         out.flush()
+    }
+
+    /** G2: the line of a picture request was cut by the app before an answer ("takes long" is never answered). */
+    @Volatile var cut = false
+
+    /**
+     * G2: OpenAI's Image API and Gemini's `generateContent` as their pages gave them on 2026-12-23: one picture in base64;
+     * "forbidden" is refused, by OpenAI with an error, by Google with a reply that has no picture.
+     */
+    private fun paint(path: String, body: String, input: InputStream, out: OutputStream) {
+        val google = path.endsWith(":generateContent")
+        if ("takes long" in body) { runCatching { input.read() }; cut = true; return }
+        if ("forbidden" in body) return if (google) send(out, "200 OK", "application/json", """{"candidates":[{"finishReason":"IMAGE_SAFETY","finishMessage":"the stub blocks this picture"}]}""")
+            else send(out, "400 Bad Request", "application/json", """{"error":{"message":"the stub blocks this picture","code":"moderation_blocked"}}""")
+        val png = java.io.ByteArrayOutputStream().also { android.graphics.Bitmap.createBitmap(64, 48, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(-65536) }
+            .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }.toByteArray().let { Base64.getEncoder().encodeToString(it) }
+        send(out, "200 OK", "application/json", if (google) """{"candidates":[{"content":{"role":"model","parts":[{"text":"Here it is."},{"inlineData":{"mimeType":"image/png","data":"$png"}}]},"finishReason":"STOP"}]}"""
+            else """{"created":0,"data":[{"b64_json":"$png"}],"output_format":"png"}""")
     }
 
     val base get() = "https://127.0.0.1:$port"

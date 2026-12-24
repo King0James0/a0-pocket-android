@@ -51,6 +51,9 @@ import kotlinx.coroutines.withContext
 object LiteModelText {
     const val COST = "An API key spends real money at your provider. The app shows the tokens used. Your provider's bill is the truth."
 
+    const val PICTURES = "A0 Lite can make real pictures with a key from Google or OpenAI. Each picture costs money there. " +
+        "Without a key it draws simple pictures with code."
+
     /** T1: what a web search and a written-out voice note cost, from the providers' own pages on 2026-12-21. */
     fun price(kind: Kind): String? = when (kind) {
         Kind.OPENAI -> "A0 Lite can search the web at OpenAI: \$10 for 1,000 searches, plus tokens. OpenAI writes out your voice notes: \$0.0045 a minute."
@@ -231,11 +234,78 @@ fun LiteModelScreen(onBack: () -> Unit) {
                     key = ""; passed = null
                     result = true to (if (plan) "A0 Lite no longer uses your ChatGPT plan." else "The key is removed.") +
                         if (!used) "" else if (plan) " It has no model now." else " A0 Lite has no model now."
-                    if (used) scope.launch { runCatching { LiteLink.restart() } }
+                    scope.launch { runCatching { LiteLink.restart() } }        // also when another model is in use: pictures may use this key
                 })
             }
             if (kind != Kind.PHONE) Text(LiteModelText.COST, color = A0PocketColors.TextPrimary, fontSize = 13.sp)
             LiteModelText.price(kind)?.let { Text(it, color = A0PocketColors.TextPrimary, fontSize = 13.sp) }
+            Pictures()
+        }
+    }
+}
+
+/**
+ * G1: the key for real pictures. "Test" asks for the company's model list (no cost) and keeps the key when that passes. With a
+ * Google or OpenAI key on this page already, nothing needs to be typed (LiteModel.picturesBy).
+ */
+@Composable
+internal fun Pictures() {
+    val pictures by LiteModel.pictures.collectAsStateWithLifecycle()
+    val saved by LiteModel.saved.collectAsStateWithLifecycle()
+    val all by LiteModel.kept.collectAsStateWithLifecycle()
+    val by = remember(pictures, saved, all) { LiteModel.picturesBy() }
+    val scope = rememberCoroutineScope()
+    val keyboard = LocalSoftwareKeyboardController.current
+    var kind by remember { mutableStateOf(by?.kind ?: LiteModel.PAINTERS[0]) }
+    var key by remember { mutableStateOf("") }
+    var testing by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+
+    fun keep(new: LiteModel.Pictures) {
+        LiteModel.savePictures(new)
+        scope.launch { runCatching { LiteLink.restart() } }                   // the tool is there from A0 Lite's next start
+    }
+    fun test() {
+        keyboard?.hide()
+        val k = key.trim().ifEmpty { by?.takeIf { it.kind == kind }?.key.orEmpty() }
+        if (k.isEmpty()) { result = false to "Paste the API key from ${kind.company}."; return }
+        val choice = LiteModel.Choice(kind, LiteModel.address(kind, "").getOrThrow(), "", k)
+        testing = true; result = null
+        scope.launch {
+            runCatching { LiteModel.offered(choice) }
+                .onSuccess {
+                    if (key.isNotBlank()) keep(pictures.copy(own = choice))
+                    key = ""
+                    result = true to "PASS: ${choice.kind.company} answered. A0 Lite can make pictures now."
+                }
+                .onFailure { result = false to LiteModel.problem(choice.kind, choice.url, it) }
+            testing = false
+        }
+    }
+
+    PocketCard(Modifier.fillMaxWidth()) {
+        Text("Pictures", color = A0PocketColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(LiteModelText.PICTURES, color = A0PocketColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+        by?.let { Text("In use: your ${it.kind.company} key.", color = A0PocketColors.TextPrimary, fontSize = 13.sp) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LiteModel.PAINTERS.forEach { k ->
+                FilterChip(selected = kind == k, label = { Text(k.company, maxLines = 1, softWrap = false) }, onClick = { kind = k; result = null })
+            }
+        }
+        OutlinedTextField(value = key, onValueChange = { key = it }, singleLine = true, label = { Text("${kind.company} key for pictures") },
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false), modifier = Modifier.fillMaxWidth())
+        PocketButton(text = if (testing) "Testing the key..." else "Test the key", onClick = { if (!testing) test() }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        result?.let { (ok, text) ->
+            Text(text, color = if (ok) A0PocketColors.Success else A0PocketColors.Error, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (pictures.own != null) PocketButton(text = "Remove the picture key", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+            keep(LiteModel.Pictures())
+            result = true to "The picture key is removed."
+        })
+        if (by != null && pictures.always == by.kind) {
+            Text("Pictures are made without asking.", color = A0PocketColors.Warning, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            PocketButton(text = "Ask again", quiet = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = { LiteModel.savePictures(pictures.copy(always = null)) })
         }
     }
 }

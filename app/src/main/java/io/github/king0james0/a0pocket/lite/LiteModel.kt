@@ -19,7 +19,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.jsonArray
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -55,7 +54,15 @@ object LiteModel {
 
         /** Where A0 Lite reads the key: `$<NAME>_API_KEY` (its extensions/llm.py). */
         val variable get() = id.uppercase() + "_API_KEY"
+        /** G1: who bills a picture. pictures.py has the same names. */
+        val company get() = if (this == GEMINI) "Google" else label
     }
+
+    /** G1: [own] = the key given for pictures alone; [always] = the company that may bill pictures without a question. */
+    data class Pictures(val own: Choice? = null, val always: Kind? = null)
+
+    /** The companies that make pictures with an API key. A ChatGPT plan does not. */
+    val PAINTERS = listOf(Kind.GEMINI, Kind.OPENAI)
 
     /** [cert]: the one certificate (base64) the user trusts for a model server on this phone, X1; "" = the system decides. */
     data class Choice(val kind: Kind, val url: String, val model: String, val key: String, val cert: String = "")
@@ -101,6 +108,15 @@ object LiteModel {
     private val _kept = MutableStateFlow<List<Choice>>(emptyList())
     /** U3: every choice that is set up, one of a kind; [saved] is one of them, or none is in use. */
     val kept: StateFlow<List<Choice>> = _kept
+    private val _pictures = MutableStateFlow(Pictures())
+    val pictures: StateFlow<Pictures> = _pictures
+
+    /** G1: whose key makes pictures: the one given for them, else the chat model's, else another kept one; null = none. */
+    fun picturesBy(): Choice? = _pictures.value.own
+        ?: (listOfNotNull(_saved.value) + _kept.value).firstOrNull { it.kind in PAINTERS && it.key.isNotEmpty() }
+
+    fun savePictures(pictures: Pictures) =
+        if (pictures.own == null && _kept.value.isEmpty()) clear() else keep(_saved.value, _kept.value, pictures)
 
     /** At start, in both of the app's processes. */
     fun init(context: Context) = init(context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE))
@@ -108,23 +124,24 @@ object LiteModel {
     internal fun init(prefs: SharedPreferences) {
         this.prefs = prefs
         val sealed = prefs.getString(K_SEALED, null)
-        val (used, all) = sealed?.let {
+        val (used, all, pictures) = sealed?.let {
             runCatching { decode(Sealed.open(it, secret())) }.onFailure {
                 LogCollector.w(TAG, "the kept model could not be opened (${it::class.simpleName}); set it again")
                 clear()
             }.getOrNull()
-        } ?: (null to emptyList())
+        } ?: Triple(null, emptyList(), Pictures())
         _saved.value = used
         _kept.value = all
+        _pictures.value = pictures
     }
 
     /** Keeps [choice], in the place of another one of its kind, and puts it in use. */
     fun save(choice: Choice) = keep(choice, (_kept.value.filter { it.kind != choice.kind } + choice).sortedBy { it.kind })
 
-    /** "Remove key": this kind's choice goes; with the last one the sealed text AND its Keystore key go. */
+    /** "Remove key": this kind's choice goes; with the last key the sealed text AND its Keystore key go. */
     fun remove(kind: Kind) {
         val rest = _kept.value.filter { it.kind != kind }
-        if (rest.isEmpty()) clear() else keep(_saved.value?.takeIf { it.kind != kind }, rest)
+        if (rest.isEmpty() && _pictures.value.own == null) clear() else keep(_saved.value?.takeIf { it.kind != kind }, rest)
     }
 
     fun clear() {
@@ -132,12 +149,14 @@ object LiteModel {
         runCatching { dropSecret() }
         _saved.value = null
         _kept.value = emptyList()
+        _pictures.value = Pictures()
     }
 
-    private fun keep(used: Choice?, all: List<Choice>) {
-        check(checkNotNull(prefs).edit().putString(K_SEALED, Sealed.seal(encode(used, all), secret())).commit()) { "the model could not be kept" }
+    private fun keep(used: Choice?, all: List<Choice>, pictures: Pictures = _pictures.value) {
+        check(checkNotNull(prefs).edit().putString(K_SEALED, Sealed.seal(encode(used, all, pictures), secret())).commit()) { "the model could not be kept" }
         _saved.value = used
         _kept.value = all
+        _pictures.value = pictures
     }
 
     fun isLocalHttp(typed: String) = LOCAL_HTTP.matches(typed.trim())
@@ -267,18 +286,20 @@ object LiteModel {
     fun without(config: JsonObject): JsonObject =
         if (Kind.entries.any { it.id == config.str("provider") }) JsonObject(config - setOf("provider", "model", "context")) else config
 
-    private fun encode(used: Choice?, all: List<Choice>) = buildJsonObject {
+    private fun encode(used: Choice?, all: List<Choice>, pictures: Pictures) = buildJsonObject {
+        fun one(c: Choice) = buildJsonObject { put("kind", c.kind.name); put("url", c.url); put("model", c.model); put("key", c.key); put("cert", c.cert) }
         put("used", used?.kind?.name)
-        putJsonArray("models") {
-            all.forEach { c -> addJsonObject { put("kind", c.kind.name); put("url", c.url); put("model", c.model); put("key", c.key); put("cert", c.cert) } }
-        }
+        putJsonArray("models") { all.forEach { add(one(it)) } }
+        pictures.own?.let { put("pictures", one(it)) }
+        pictures.always?.let { put("always", it.name) }
     }.toString()
 
-    private fun decode(text: String): Pair<Choice?, List<Choice>> {
+    private fun decode(text: String): Triple<Choice?, List<Choice>, Pictures> {
         fun choice(o: JsonObject) = Choice(Kind.valueOf(o.str("kind")!!), o.str("url")!!, o.str("model")!!, o.str("key")!!, o.str("cert").orEmpty())
         val o = Json.parseToJsonElement(text).jsonObject
-        val all = (o["models"] ?: return choice(o).let { it to listOf(it) }).jsonArray.map { choice(it.jsonObject) }   // up to 0.3.1: one choice, bare
-        return all.find { it.kind.name == o.str("used") } to all
+        val all = (o["models"] ?: return choice(o).let { Triple(it, listOf(it), Pictures()) }).jsonArray.map { choice(it.jsonObject) }   // up to 0.3.1: one choice, bare
+        val pictures = Pictures((o["pictures"] as? JsonObject)?.let(::choice), o.str("always")?.let(Kind::valueOf))
+        return Triple(all.find { it.kind.name == o.str("used") }, all, pictures)
     }
 
     private fun JsonObject.str(k: String) = (this[k] as? JsonPrimitive)?.contentOrNull

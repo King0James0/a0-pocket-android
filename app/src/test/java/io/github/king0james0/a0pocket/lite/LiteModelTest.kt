@@ -65,6 +65,30 @@ class LiteModelTest {
         assertTrue("the last one takes the sealed text and the key with it", file.values.isEmpty() && key == null)
     }
 
+    /** G1: whose key makes pictures, and that the picture key outlives the chat's models and goes with its Keystore key. */
+    @Test
+    fun thePictureKeyIsItsOwnElseTheChatsElseAKeptOne() {
+        val plan = Choice(Kind.CHATGPT, Kind.CHATGPT.url, "m", "")
+        val claude = Choice(Kind.CLAUDE, Kind.CLAUDE.url, "c", "k1")
+        val openai = Choice(Kind.OPENAI, Kind.OPENAI.url, "o", "k2")
+        val google = Choice(Kind.GEMINI, Kind.GEMINI.url, "", "k3-planted")
+        LiteModel.save(claude); LiteModel.save(plan)
+        assertNull("neither a plan nor Claude makes pictures", LiteModel.picturesBy())
+        LiteModel.save(openai); LiteModel.save(plan)
+        assertEquals("a kept key is enough", openai, LiteModel.picturesBy())
+        LiteModel.savePictures(LiteModel.Pictures(google, always = Kind.GEMINI))
+        assertTrue("sealed", "planted" !in file.values.values.single() as String)
+        LiteModel.save(claude)                                     // another change of the models leaves it alone
+        LiteModel.init(file)                                       // a cold start
+        assertEquals(LiteModel.Pictures(google, Kind.GEMINI), LiteModel.pictures.value)
+        assertEquals("its own comes first", google, LiteModel.picturesBy())
+        for (kind in listOf(Kind.CLAUDE, Kind.CHATGPT, Kind.OPENAI)) LiteModel.remove(kind)
+        LiteModel.init(file)
+        assertEquals("the last model takes it not along", google, LiteModel.picturesBy())
+        LiteModel.savePictures(LiteModel.Pictures())
+        assertTrue("the last key takes the sealed text and the Keystore key with it", file.values.isEmpty() && key == null)
+    }
+
     /** What 0.3.1 kept: one bare choice. An update must not ask the user for the key again. */
     @Test
     fun theChoiceOfAnOlderVersionStays() {

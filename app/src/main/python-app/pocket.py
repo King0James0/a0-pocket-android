@@ -31,6 +31,7 @@ SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these 
 MODES = ("ask", "plan", "free")  # the app's Restricted, Plan only, Unrestricted
 CHATGPT = "CHATGPT_API_KEY"  # the provider `chatgpt` reads its key here: the app's LiteModel.Kind.CHATGPT.variable
 DENIED = "The user said no to this command. It did not run. Do not run it again unless the user asks for it."
+UNPAID = "The user said no to this picture. It was not made. Do not ask again unless the user wants it."
 PLANNED = "Plan only is on: this command did not run, and no command will. Say what you would run and why."
 HTTP = ("This address starts with http://. A0 Pocket needs https://. "  # the app's LiteModel.HTTP_REFUSED, word for word
         "Put your model server behind HTTPS: Tailscale's HTTPS, or a reverse proxy that has a certificate.")
@@ -44,9 +45,10 @@ HOOKS: list[str] = []  # every A0 Lite function this file hooks; `missing()` che
 listener = None  # how to answer the app's open connection
 watcher = None  # how to answer the app's service in this process (A0LiteService), which only follows the turns
 mode = "ask"  # until the app says another
-asks: dict[int, tuple[str, asyncio.Future]] = {}  # the commands that wait for the user's answer
+asks: dict[int, tuple[dict, asyncio.Future]] = {}  # what waits for the user's answer, as the app is told
 work: dict[int, asyncio.Future] = {}  # W0: what the app's service does for a tool
 FREE = {}  # tool -> whether a call with these arguments runs without a question in "ask" (browse.py adds its own)
+PAID = {}  # tool -> the company that bills each call: a question in every mode (pictures.py)
 numbers = itertools.count(1)
 
 
@@ -104,7 +106,7 @@ async def android(kind: str, seconds: float, **data) -> dict:
 
 
 def pending() -> list[dict]:
-    return [{"id": n, "command": command} for n, (command, _) in asks.items()]
+    return [ask for ask, _ in asks.values()]
 
 
 @on(before, "extensions.session.folder")
@@ -151,7 +153,7 @@ async def receive(call: Call) -> None:
         if future and not future.done():
             future.set_result(message)
     elif action == "answer":
-        _, future = asks.get(message.get("id"), ("", None))
+        _, future = asks.get(message.get("id"), ({}, None))
         if future and not future.done():
             future.set_result(message.get("allow") is True)
     elif action in ("send", "now"):
@@ -252,26 +254,28 @@ def began(call: Call) -> None:
 @on(before, "extensions.tools.invoke")
 async def gate(call: Call) -> None:
     """Every tool runs through `invoke`: in "ask" it waits for the user's Allow or Deny, in "plan" it never runs. Q1 = A:
-    a page that the user or a search named needs no answer (FREE)."""
-    if mode == "free":
+    a page that the user or a search named needs no answer (FREE); what costs money (PAID) needs one also in "free"."""
+    tool, arguments = call.args
+    bill = PAID.get(tool.name)
+    if mode == "free" and not bill:
         return
     if mode == "plan":
         call.result = Result(PLANNED, False)
         return
-    tool, arguments = call.args
     if tool.name in FREE and FREE[tool.name](arguments):
         return
-    command = str(arguments.get("command") or arguments.get("input") or f"{tool.name} {arguments.get('url') or arguments}")
+    words = arguments.get("prompt") if bill else arguments.get("command") or arguments.get("input")
     n = next(numbers)
-    asks[n] = (command, future := asyncio.get_running_loop().create_future())
-    emit("ask", id=n, command=command)
+    ask = {"id": n, "command": str(words or f"{tool.name} {arguments.get('url') or arguments}"), "bill": bill or ""}
+    asks[n] = (ask, future := asyncio.get_running_loop().create_future())
+    emit("ask", **ask)
     try:
         allowed = await future
     finally:  # also when Stop ends the turn while it waits
         asks.pop(n, None)
         emit("asked", id=n)
     if not allowed:
-        call.result = Result(DENIED, False)
+        call.result = Result(UNPAID if bill else DENIED, False)
 
 
 @on(after, "extensions.agent.turn")

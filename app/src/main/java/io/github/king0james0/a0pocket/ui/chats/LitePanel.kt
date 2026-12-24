@@ -114,12 +114,17 @@ private fun AskCard(contextId: String, ask: LiteAsk) {
     }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(PocketSize.card)).background(c.cardTop)
         .padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("A0 Lite wants to run this command:", color = c.text, style = MaterialTheme.typography.bodyMedium)
-        Text("$ ${ask.command}", color = c.text, modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
-            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
+        val picture = ask.bill.isNotEmpty()                                  // G2: it costs money, so the question says who bills it
+        Text(if (picture) "Make this picture? ${ask.bill} bills it." else "A0 Lite wants to run this command:", color = c.text, style = MaterialTheme.typography.bodyMedium)
+        Text(if (picture) ask.command else "$ ${ask.command}", color = c.text, modifier = Modifier.heightIn(max = 160.dp).verticalScroll(rememberScrollState()),
+            style = MaterialTheme.typography.bodySmall.let { if (picture) it else it.copy(fontFamily = FontFamily.Monospace) })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PocketButton("Deny", { answer(false) }, Modifier.weight(1f), quiet = true)
-            PocketButton("Allow", { answer(true) }, Modifier.weight(1f))
+            PocketButton(if (picture) "No" else "Deny", { answer(false) }, Modifier.weight(1f), quiet = true)
+            PocketButton(if (picture) "Make it" else "Allow", { answer(true) }, Modifier.weight(1f))
         }
+        if (picture) PocketButton("Always allow", {
+            LiteModel.savePictures(LiteModel.pictures.value.copy(always = LiteModel.PAINTERS.find { it.company == ask.bill }))
+            answer(true)
+        }, Modifier.fillMaxWidth(), quiet = true)
     }
 }

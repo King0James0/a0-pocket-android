@@ -376,7 +376,7 @@ object LiteLink {
                 count { if (now) it.copy(last = null, turned = false) else it.copy(turned = true) }
                 if (!now) rest(s)
             }
-            "ask" -> ask(s.chat, e)?.let { a -> _asks.update { it + a } }
+            "ask" -> ask(s.chat, e)?.let { a -> _asks.update { it + a } }                // G2: none after "Always allow"
             "asked" -> _asks.update { all -> all.filterNot { it.chat == s.chat && "${it.id}" == e.str("id") } }
             "count" -> tokens(e["usage"] as? JsonObject)?.let { n ->
                 val total = (_usage.value[s.chat]?.total ?: 0) + n
@@ -386,7 +386,13 @@ object LiteLink {
         }
     }
 
-    private fun ask(chat: String, e: JsonObject): LiteAsk? = e.str("id")?.toIntOrNull()?.let { LiteAsk(chat, it, e.str("command").orEmpty()) }
+    /** The question of [e] for the user; null when it needs no answer of his: "Always allow" answers a picture's here. */
+    private fun ask(chat: String, e: JsonObject): LiteAsk? {
+        val ask = LiteAsk(chat, e.str("id")?.toIntOrNull() ?: return null, e.str("command").orEmpty(), e.str("bill").orEmpty())
+        if (ask.bill.isEmpty() || LiteModel.pictures.value.always?.company != ask.bill) return ask
+        scope.launch { runCatching { answer(ask, true) } }
+        return null
+    }
 
     /** The tokens of one model request as the provider counted them; null when it sent no numbers. */
     internal fun tokens(usage: JsonObject?): Long? {
@@ -569,8 +575,8 @@ object LiteBackend : ChatBackend {
     override fun drop(contextId: String) = LiteLink.drop(contextId)
 }
 
-/** L8: a command of the agent in [chat] that waits for the user's Allow or Deny. */
-data class LiteAsk(val chat: String, val id: Int, val command: String)
+/** L8: a command of the agent in [chat] that waits for the user's Allow or Deny. G2: a picture, when [bill] names who bills it. */
+data class LiteAsk(val chat: String, val id: Int, val command: String, val bill: String = "")
 
 /**
  * L9: [last] = the tokens of the last turn (all its model requests), [total] = the chat's, kept across restarts;

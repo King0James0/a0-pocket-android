@@ -49,9 +49,9 @@ def address_of(word: str) -> str:
 pocket.FREE["read_page"] = lambda arguments: free(str(arguments.get("url", "")))
 
 
-def save(url: str, ending: str, body: bytes) -> Path:
+def save(url: str, ending: str, body: bytes, into: str = FOLDER) -> Path:
     """A file from the web in the work folder, under its own name or a free one near it."""
-    folder = Path.cwd() / FOLDER
+    folder = Path.cwd() / into
     folder.mkdir(parents=True, exist_ok=True)
     stem = re.sub(r"[^\w.-]+", "-", unquote(Path(urlsplit(url).path).stem)).strip(".-")[:60] or "file"
     path, n = folder / (stem + ending), 1
