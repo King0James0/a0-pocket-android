@@ -25,7 +25,7 @@ from pathlib import Path
 
 from core import kernel, paths, ui
 from core.extensions import Call, after, before, wrap
-from extensions import agent, chat, llm, paste, short, tools, web
+from extensions import agent, chat, faults, llm, paste, short, tools, web
 from extensions.tools import Result
 
 SECRET = ("KEY", "TOKEN", "SECRET")  # a variable whose name holds one of these never reaches the shell
@@ -195,6 +195,7 @@ async def answer(text: str) -> None:
 WINDOW = int(os.environ.get("A0POCKET_PHONE_MODEL", 0))  # tokens the phone model holds (PhoneModel.CONTEXT); 0 = another model
 REPLY = 1500  # of them for the reply
 OVER = re.compile(r"exceed.*?\"n_prompt_tokens\":\s*(\d+)", re.DOTALL)  # llama.cpp's refusal, with what it counted
+TOO_LONG = "This is too long for the model on this phone. Start a new chat, or use another model."
 per_token = 2.6  # characters; each answer of the engine corrects it
 
 
@@ -219,8 +220,10 @@ async def fitted(call: Call, proceed) -> dict:
         try:
             reply = await proceed()
         except RuntimeError as e:
-            if not (over := OVER.search(str(e))) or not left:
+            if not (over := OVER.search(str(e))):
                 raise
+            if not left:
+                raise RuntimeError(TOO_LONG) from None
             per_token = min(per_token * 0.85, size / int(over[1]) * 0.95)
             continue
         if counted := llm.usage.get("prompt_tokens"):
@@ -320,13 +323,27 @@ def finished(call: Call) -> None:
 
 @on(after, "extensions.llm.waiting")
 def waiting(call: Call) -> None:
-    emit("waiting", text=str(call.args[0]))
+    told = faults.told(text := str(call.args[0]))  # only what is wrong: the app says that A0 Lite keeps trying
+    emit("waiting", text=told[0] if told else f"A0 Lite cannot reach the model ({text}).")
+
+
+@on(before, "extensions.llm.pace")
+def give_up(call: Call) -> None:
+    """An account with no credit left: A0 Lite would try again without an end, as after any other 429."""
+    if faults.broke(str(call.args[0])):
+        call.exception = call.args[0]
+
+
+def plainly(error) -> str:
+    """A fault of the model as a sentence with what to do; every other text as it is."""
+    text = str(error)
+    return " ".join(faults.told(text) or [text]).strip()
 
 
 @on(before, "core.ui.fail")
 def failed(call: Call) -> None:
-    text = str(call.args[0])
-    emit("error", text=UNSET_MODEL if text.startswith("No model is set") else text)  # A0 Lite's own sentence names its /model
+    text = plainly(call.args[0])
+    emit("error",text=UNSET_MODEL if text.startswith("No model is set") else text)  # A0 Lite's own sentence names its /model
 
 
 @on(before, "extensions.llm.fetch")

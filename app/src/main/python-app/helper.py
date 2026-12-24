@@ -174,7 +174,7 @@ async def helper(task: str, file: str = "") -> str | Result:
         async with places:
             return await asyncio.create_task(job(task))  # a task of its own: `helping` ends with it
     except (web.Refused, RuntimeError, *llm.LOST) as e:
-        return Result(f"{FAILED}{e}", False)
+        return Result(f"{FAILED}{pocket.plainly(e)}", False)
 
 
 pocket.FREE["helper"] = lambda arguments: True  # what it does is asked for on its own

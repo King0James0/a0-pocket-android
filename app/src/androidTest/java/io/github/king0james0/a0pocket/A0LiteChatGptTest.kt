@@ -119,7 +119,7 @@ class A0LiteChatGptTest {
         val sent = stub.auth.bearers.size
         val (_, limited) = turn(id, "over the limit")
         stub.auth.planError = null
-        assertTrue("the limit's sentence: ${errors(limited)}", "Your ChatGPT plan has reached a usage limit for apps. See ${ChatGpt.USAGE}." in errors(limited))
+        assertTrue("the limit's sentence: ${errors(limited)}", "You reached the usage limit of your ChatGPT plan. Wait until it resets, or use another model." in errors(limited))
         assertEquals("a usage limit is not tried again", sent + 1, stub.auth.bearers.size)
         val tokens = stub.auth.access + "chatgpt-refresh-"
         val hits = app.dataDir.walk().filter { f -> f.isFile && f.length() < 50_000_000 && f.readBytes().toString(Charsets.ISO_8859_1).let { t -> tokens.any { it in t } } }.toList()

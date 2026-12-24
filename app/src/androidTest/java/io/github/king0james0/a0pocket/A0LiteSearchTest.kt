@@ -117,7 +117,27 @@ class A0LiteSearchTest {
         stub.noSearch = """{"message":"Your credit balance is too low."}"""
         val id = LiteBackend.send(null, "what is the btc price?", emptyList()).contextId
         withTimeout(60_000) { while (LiteBackend.history(id).error == null) delay(200) }
-        assertTrue(LiteBackend.history(id).error!!, "credit balance" in LiteBackend.history(id).error!!)
+        assertEquals(NO_CREDIT, LiteBackend.history(id).error)
         assertEquals(1, stub.bodies.size)
+    }
+
+    /** James, 2026-12-24 ("quota of what?"): the sentence says what is empty; and A0 Lite, which tries every 429 again, stops. */
+    @Test fun anEmptyAccountEndsTheTurnAndTooManyRequestsDoNot() = runBlocking {
+        model(Kind.OPENAI)
+        stub.fault = "429 Too Many Requests" to """{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"credit_balance_exhausted"}}"""
+        val id = LiteBackend.send(null, "hello", emptyList()).contextId
+        withTimeout(60_000) { while (LiteBackend.history(id).error == null || LiteLink.running) delay(200) }
+        assertEquals(NO_CREDIT, LiteBackend.history(id).error)
+        delay(2_000)
+        assertEquals("not tried again", 1, stub.bodies.size)
+        stub.fault = "429 Too Many Requests" to """{"error":{"message":"Rate limit reached for requests","code":"rate_limit_exceeded"}}"""
+        LiteBackend.send(id, "hello again", emptyList())
+        withTimeout(60_000) { while (LiteBackend.history(id).error?.endsWith("Stop ends the turn.") != true) delay(200) }
+        assertEquals("OpenAI got too many requests from your account. It keeps trying. Stop ends the turn.", LiteBackend.history(id).error)
+        assertTrue("it goes on", LiteLink.running)
+    }
+
+    private companion object {
+        const val NO_CREDIT = "Your OpenAI account has no credit left, or it reached its spending limit. Add credit on OpenAI's website, or use another model."
     }
 }

@@ -12,9 +12,8 @@ import json
 from extensions import llm, search
 
 KEPT = "responses.calls"  # in the `_extras` of a reply that called tools: its call items as they came
-USAGE = "https://chatgpt.com/settings/usage"
 PLAN = {  # OpenAI's codes after which a ChatGPT plan's request must not be tried again (errors-and-recovery)
-    "subscription_sharing_usage_limit_exceeded": f"Your ChatGPT plan has reached a usage limit for apps. See {USAGE}.",
+    "subscription_sharing_usage_limit_exceeded": "You reached the usage limit of your ChatGPT plan. Wait until it resets, or use another model.",
     "subscription_sharing_user_not_eligible": "ChatGPT plan use is not available for this account or workspace. Use an API key instead.",
 }
 LATER = ("subscription_sharing_usage_unavailable", "subscription_sharing_user_unavailable")  # 503: try again later

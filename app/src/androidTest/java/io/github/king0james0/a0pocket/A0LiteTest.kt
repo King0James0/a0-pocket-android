@@ -90,7 +90,7 @@ class A0LiteTest {
         assertEquals("A0 Lite's files are byte-equal to the pinned release", pinned, found)
         val extensions = File(A0Lite.root(app), "extensions").listFiles { f -> f.isFile }.orEmpty().map { it.name }
         assertEquals("the app's own extensions are the only files between A0 Lite and the app",
-            listOf("browse.py", "claude.py", "gemini.py", "helper.py", "pictures.py", "pocket.py", "remember.py", "responses.py", "search.py", "short.py", "web.py"), extensions.sorted())
+            listOf("browse.py", "claude.py", "faults.py", "gemini.py", "helper.py", "pictures.py", "pocket.py", "remember.py", "responses.py", "search.py", "short.py", "web.py"), extensions.sorted())
         for (name in extensions) assertEquals("$name is the app's own", sha256(File(python, "app/$name")), sha256(File(A0Lite.root(app), "extensions/$name")))
     }
 
@@ -159,6 +159,9 @@ class A0LiteTest {
             assertTrue("$second", second.any { it.str("event") == "say" } && second.none { it.str("event") == "error" })
             val shown = LiteBackend.history(id).messages.filter { it.role == "user" }.map { it.content }
             assertEquals("the screen keeps every word", listOf(long.trim(), "$long again"), shown.map { it.trim() })
+            stub.window = 50                                                             // nothing fits, however short
+            val (_, third) = turn(id, "one more")
+            assertEquals("This is too long for the model on this phone. Start a new chat, or use another model.", third.first { it.str("event") == "error" }.str("text"))
         } finally {
             small.delete()
             LiteLink.restart()

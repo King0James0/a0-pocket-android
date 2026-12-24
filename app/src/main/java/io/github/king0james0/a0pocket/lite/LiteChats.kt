@@ -521,7 +521,7 @@ object LiteLink {
                 "tool" -> event("activity", "heading" to A0LiteService.RUNNING)
                 "busy" -> event("state", "running" to starts)
                 "error" -> note(text)
-                "waiting" -> if (session(id)?.phone != true) note("A0 Lite cannot reach the model ($text). $WAITS")
+                "waiting" -> if (session(id)?.phone != true) note("$text $WAITS")
                 else {                                     // X2: the engine is gone; the next message starts a new one
                     lost()
                     scope.launch { lock.withLock { session(id)?.let { end(it) } }; event("state", "running" to false); note(PhoneModel.STOPPED) }

@@ -53,6 +53,8 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
     val bodies = CopyOnWriteArrayList<Pair<String, JsonObject>>()
     /** S1-S3: the `error` a request with a search tool is refused with; null = "btc price" is answered with a search. */
     @Volatile var noSearch: String? = null
+    /** Status line and body for every request to the model. */
+    @Volatile var fault: Pair<String, String>? = null
     /** M5: the body of every request to have a sound written out. */
     val sounds = CopyOnWriteArrayList<ByteArray>()
     /** M3: a model that refuses every request that holds a picture. */
@@ -111,6 +113,7 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
         })
         val asked = Json.parseToJsonElement(String(body)).jsonObject
         bodies += path to asked
+        fault?.let { (status, json) -> return send(out, status, "application/json", json) }
         noSearch?.let { said -> if (Regex("\"type\": ?\"web_search|googleSearch").containsMatchIn(String(body))) return send(out, "400 Bad Request", "application/json", """{"error":$said}""") }
         if ("/images/" in path || path.endsWith(":generateContent")) return paint(path, String(body), input, out)
         if ("btc price" in String(body)) when {                              // S1-S3
