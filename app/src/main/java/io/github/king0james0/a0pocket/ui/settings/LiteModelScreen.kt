@@ -316,7 +316,7 @@ internal fun PhoneModels(inUse: String?, list: List<PhoneModel.Entry> = PhoneMod
     val download by PhoneModel.download.collectAsStateWithLifecycle()
     val problem by PhoneModel.problem.collectAsStateWithLifecycle()
     var deleted by remember { mutableStateOf(0) }                            // reads the folder again after a delete
-    val fitting = remember(list) { PhoneModel.fitting(context, list) }
+    val fitting = remember(list, deleted) { PhoneModel.fitting(context, list) }
     Text("Download a phone model", color = A0PocketColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
     if (fitting.isEmpty()) Text(LiteModelText.TOO_BIG, color = A0PocketColors.TextSecondary, fontSize = 13.sp)
     fitting.forEach { e ->

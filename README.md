@@ -36,7 +36,7 @@ With A0 Lite on the phone:
 - **Pictures:** with a key from Google or OpenAI it makes real pictures. The company bills them, so the app asks you before each one.
 - **Helpers:** it can give parts of a long job, or the parts of a long document, to helper agents.
 - **Commands in the app's own folder:** it can make and read files and run Python. The app shows you each command, and by default it waits for your OK.
-- **A model on the phone:** download Qwen3.5 0.8B (507 MB) in the app. It needs no key and works with no network. It is slower than an online model and makes more mistakes.
+- **A model on the phone:** download Qwen3.5 0.8B for A0 Lite (501 MB) in the app; it was trained for A0 Lite. It needs no key and works with no network. It is slower than an online model and makes more mistakes.
 
 A0 Lite on a phone cannot do everything that it can do on a computer. There is no package installer, no git and no compiler. It cannot see other apps' data, log in to websites, click buttons or fill in forms.
 
@@ -52,7 +52,7 @@ With both:
   - An `https://` address for your Agent Zero that your phone can reach. The app refuses plain `http://`. For example: Tailscale's HTTPS, or a reverse proxy that has a certificate.
 - For A0 Lite on the phone:
   - A 64-bit phone.
-  - A model: an API key, a ChatGPT plan, your own model server, or the model on the phone. The model on the phone needs an ARM processor and 2 GB of memory; a phone that cannot run it does not show it.
+  - A model: an API key, a ChatGPT plan, your own model server, or the model on the phone. The model on the phone needs an ARM processor and 3 GB of memory; a phone that cannot run it does not show it.
 
 ## Install
 

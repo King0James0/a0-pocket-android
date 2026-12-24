@@ -30,7 +30,7 @@ below carries its WHY, because a step without a reason gets skipped.
 ```
 python tools/run_all.py
 gradlew assembleDebug
-emulator -avd <a throwaway AVD> -no-snapshot
+emulator -avd <a throwaway AVD> -memory 4096 -no-snapshot     # the phone model page hides a model that needs more
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell monkey -p io.github.king0james0.a0pocket -c android.intent.category.LAUNCHER 1
 ```

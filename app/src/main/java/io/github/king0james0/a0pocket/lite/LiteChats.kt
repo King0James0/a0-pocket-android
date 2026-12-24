@@ -311,7 +311,7 @@ object LiteLink {
         if (ConfigManager.liteMode && phoneChosen() && sessions.none { it.phone && it.busy }) scope.launch { runCatching { open(want) } }
     }
 
-    /** X2: the phone model holds up to 2 GB. Behind other apps it goes after [IDLE], but never under a running turn. */
+    /** X2: the phone model holds more than 2 GB. Behind other apps it goes after [IDLE], but never under a running turn. */
     fun onBackground() {
         leaving?.cancel()
         leaving = scope.launch {
