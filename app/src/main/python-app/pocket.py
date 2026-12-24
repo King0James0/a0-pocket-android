@@ -11,6 +11,7 @@ address that is not https.
 
 import asyncio
 import base64
+import contextvars
 import http.client
 import importlib
 import itertools
@@ -49,6 +50,7 @@ asks: dict[int, tuple[dict, asyncio.Future]] = {}  # what waits for the user's a
 work: dict[int, asyncio.Future] = {}  # W0: what the app's service does for a tool
 FREE = {}  # tool -> whether a call with these arguments runs without a question in "ask" (browse.py adds its own)
 PAID = {}  # tool -> the company that bills each call: a question in every mode (pictures.py)
+helping: contextvars.ContextVar[list | None] = contextvars.ContextVar("helping", default=None)  # set in a helper's task (helper.py)
 numbers = itertools.count(1)
 
 
@@ -266,7 +268,8 @@ async def gate(call: Call) -> None:
         return
     words = arguments.get("prompt") if bill else arguments.get("command") or arguments.get("input")
     n = next(numbers)
-    ask = {"id": n, "command": str(words or f"{tool.name} {arguments.get('url') or arguments}"), "bill": bill or ""}
+    ask = {"id": n, "command": str(words or f"{tool.name} {arguments.get('url') or arguments}"), "bill": bill or "",
+           "helper": helping.get() is not None}
     asks[n] = (ask, future := asyncio.get_running_loop().create_future())
     emit("ask", **ask)
     try:

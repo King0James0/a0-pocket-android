@@ -67,7 +67,7 @@ class LiteDocsPdfTest {
         val began = System.currentTimeMillis()
         val text = given(file).document!!
         Log.i("LiteDocsPdfTest", "200 pages, ${File(uploads, "text/long.pdf.txt").length()} characters in ${System.currentTimeMillis() - began} ms")
-        assertTrue(text.take(200), text.startsWith("(200 pages; this is the first part, ") && "are in uploads/text/long.pdf.txt)" in text)
+        assertTrue(text.take(200), text.startsWith("(200 pages; this is the first part, ") && "are in uploads/text/long.pdf.txt). For a question about the rest, call helper with this file.\n" in text)
         assertTrue("${text.length}", text.length in 30_000..30_200)
         assertTrue("the file has the end", "Page 200 line 39 says" in File(uploads, "text/long.pdf.txt").readText())
         LiteModel.save(LiteModel.Choice(LiteModel.Kind.PHONE, "https://127.0.0.1:9/v1", "Qwen3.5 0.8B", ""))

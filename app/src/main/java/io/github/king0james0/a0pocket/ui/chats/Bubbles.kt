@@ -77,7 +77,7 @@ private val VIDEO = setOf("mp4", "webm", "mkv", "mov", "3gp", "m4v")
 @Composable
 fun MessageBubble(contextId: String, m: Bubble) {
     val c = LocalPocket.current
-    if (m.role == A0Lite.MEMORY) return Text(m.text, style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
+    if (m.role == A0Lite.MEMORY || m.role == A0Lite.HELPER) return Text(m.text, style = MaterialTheme.typography.bodySmall, color = c.textSecondary,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp))
     val user = m.role == "user"
     val clipboard = LocalClipboardManager.current

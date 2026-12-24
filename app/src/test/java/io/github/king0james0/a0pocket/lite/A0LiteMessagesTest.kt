@@ -47,6 +47,21 @@ class A0LiteMessagesTest {
             m.map { it.role to it.content })
     }
 
+    /** E1: one row for each helper, from its start to "done" or "failed", by the words helper.py and A0 Lite really use. */
+    @Test fun aHelperIsOneRowThatEndsWithDoneOrFailed() {
+        fun call(id: String, task: String) = """{"id": "$id", "type": "function", "function": {"name": "helper", "arguments": "{\"task\": \"$task\"}"}}"""
+        fun result(id: String, text: String) = """{"role": "tool", "tool_call_id": "$id", "content": "$text"}"""
+        val failed = Regex("FAILED = \"(.*?)\"").find(java.io.File("src/main/python-app/helper.py").readText())!!.groupValues[1]
+        val start = listOf(user(words("compare them")),
+            """{"role": "assistant", "content": "I ask two.", "tool_calls": [${call("c1", "Read a")}, ${call("c2", "x".repeat(100))}, ${call("c3", "Read c")}]}""")
+        fun shown(lines: List<String>) = A0Lite.messages(lines).filter { it.role == A0Lite.HELPER }.map { it.content }
+        val long = "Helper: " + "x".repeat(79) + "…"
+        assertEquals("while they work", listOf("Helper: Read a", long, "Helper: Read c"), shown(start))
+        val all = start + listOf(result("c1", "a is fine"), result("c2", failed + "no"), result("c3", "half [Interrupted by the user]"), says("Done."))
+        assertEquals(listOf("Helper: Read a · done", "$long · failed", "Helper: Read c · failed"), shown(all))
+        assertEquals(listOf("user", "assistant", "helper", "helper", "helper", "assistant"), A0Lite.messages(all).map { it.role })
+    }
+
     /** G2: a made picture goes with the next words, by the sentence pictures.py really writes; another tool cannot show one. */
     @Test fun aMadePictureGoesWithTheNextWords() {
         fun call(id: String, tool: String) = """{"id": "$id", "type": "function", "function": {"name": "$tool", "arguments": "{}"}}"""

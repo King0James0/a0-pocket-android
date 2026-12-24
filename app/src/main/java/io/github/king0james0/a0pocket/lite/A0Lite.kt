@@ -45,7 +45,8 @@ object A0Lite {
     fun process(slot: Int) = if (slot == 0) ":a0lite" else ":a0lite${slot + 1}"
     private val turnedOff = listOf("a0lite/update", "a0lite/codex", "a0lite/tips")   // self-update, ChatGPT sign-in, terminal tips
     /** The bridge; OpenAI's Responses API (P-1 = A); web search at OpenAI, Anthropic and Google (S1-S3); web pages (0.3.2). */
-    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py", "short.py", "remember.py", "pictures.py")
+    private val extensions = listOf("pocket.py", "responses.py", "search.py", "claude.py", "gemini.py", "web.py", "browse.py", "short.py", "remember.py", "pictures.py",
+        "helper.py")
 
     fun home(context: Context) = File(context.filesDir, "a0lite")       // A0LITE_HOME: chats, config, the session socket
     fun work(context: Context) = File(context.filesDir, "work")         // the folder the agent works in
@@ -135,7 +136,8 @@ object A0Lite {
      * keeps no time per message: each gets [time], the seconds when the file was last written.
      *
      * Two results are shown (0.3.2): what the `remember` tool kept or removed (K1), as a [MEMORY] row, and a picture of
-     * `make_picture` (G2), which goes with the agent's next words as one it looked at does.
+     * `make_picture` (G2), which goes with the agent's next words as one it looked at does. Each job for a `helper` (E1)
+     * is a [HELPER] row, also while it works.
      *
      * A picture is A0 Lite's own pair of parts, `Image <path>:` and the picture (plugins/a0lite/image). Behind the user's
      * words it is the user's. Alone it is one the agent looked at, in a user message A0 Lite made: it goes with the
@@ -145,6 +147,7 @@ object A0Lite {
         val rows = mutableListOf<Said>()
         val seen = mutableListOf<String>()                              // the agent's pictures that wait for its next words
         var called = emptyMap<String?, String?>()                       // the last answer's calls: id -> tool
+        val helpers = mutableMapOf<String?, Int>()                      // the helpers that work: call id -> row
         for (line in lines) {
             val m = runCatching { Json.parseToJsonElement(line).jsonObject }.getOrNull() ?: continue
             val role = m.str("role")
@@ -153,6 +156,10 @@ object A0Lite {
                     if (it.startsWith(LiteMemory.SAVED) || it.startsWith(LiteMemory.REMOVED)) rows += Said(MEMORY, it, emptyList())
                 }
                 "make_picture" -> MADE.matchEntire(said(role, m["content"]).text)?.let { seen += it.groupValues[1] }
+                "helper" -> helpers.remove(m.str("tool_call_id"))?.let { at ->
+                    val failed = said(role, m["content"]).text.let { it.startsWith("The helper failed: ") || it.endsWith("[Interrupted by the user]") }
+                    rows[at] = rows[at].copy(text = rows[at].text + if (failed) " · failed" else " · done")
+                }
             }
             if (role != "user" && role != "assistant") continue
             if (role == "assistant") called = (m["tool_calls"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
@@ -164,6 +171,12 @@ object A0Lite {
                 role == "user" && said.text == UNSEEN -> rows += said.copy(role = "assistant")
                 role == "user" -> rows += said
                 said.text.isNotBlank() -> { rows += said.copy(pictures = seen.toList()); seen.clear() }
+            }
+            if (role == "assistant") for (call in (m["tool_calls"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }) {
+                val function = (call["function"] as? JsonObject)?.takeIf { it.str("name") == "helper" } ?: continue
+                val task = runCatching { Json.parseToJsonElement(function.str("arguments").orEmpty()).jsonObject.str("task") }.getOrNull().orEmpty()
+                helpers[call.str("id")] = rows.size
+                rows += Said(HELPER, "Helper: " + task.lineSequence().firstOrNull().orEmpty().let { if (it.length > 80) it.take(79) + "…" else it }, emptyList())
             }
         }
         if (seen.isNotEmpty()) rows += Said("assistant", "", seen)
@@ -192,6 +205,8 @@ object A0Lite {
     const val UNSEEN = "The model could not see this picture."
     /** The role of a row that says what the memory kept or removed (LiteMemory). */
     const val MEMORY = "memory"
+    /** The role of a row for a job that the agent gave to a helper (helper.py). */
+    const val HELPER = "helper"
 
     private fun said(role: String, content: kotlinx.serialization.json.JsonElement?): Said {
         val parts = (content as? JsonArray)?.mapNotNull { it as? JsonObject } ?: listOf(JsonObject(mapOf("text" to (content ?: JsonPrimitive("")))))

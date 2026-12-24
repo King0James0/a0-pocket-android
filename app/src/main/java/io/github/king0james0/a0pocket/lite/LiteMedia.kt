@@ -119,7 +119,7 @@ object LiteMedia {
         val most = if (phone) DOCUMENT_PHONE else DOCUMENT
         if (doc.text.length <= most) return Given(emptyList(), document = "(${doc.size})\n${doc.text}")
         return Given(emptyList(), document = "(${doc.size}; this is the first part, ${doc.text.length} characters${if (doc.cut) " and the end left out" else ""} " +
-            "are in ${all.toRelativeString(A0Lite.work(context))})\n${doc.text.take(most)}")
+            "are in ${all.toRelativeString(A0Lite.work(context))}). For a question about the rest, call helper with this file.\n${doc.text.take(most)}")
     }
 
     /** At most 10 pictures of a video, one every 2 s or, for a longer one, spread over it. */

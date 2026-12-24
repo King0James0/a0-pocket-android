@@ -389,7 +389,7 @@ object LiteLink {
 
     /** The question of [e] for the user; null when it needs no answer of his: "Always allow" answers a picture's here. */
     private fun ask(chat: String, e: JsonObject): LiteAsk? {
-        val ask = LiteAsk(chat, e.str("id")?.toIntOrNull() ?: return null, e.str("command").orEmpty(), e.str("bill").orEmpty())
+        val ask = LiteAsk(chat, e.str("id")?.toIntOrNull() ?: return null, e.str("command").orEmpty(), e.str("bill").orEmpty(), e.bool("helper"))
         if (ask.bill.isEmpty() || LiteModel.pictures.value.always?.company != ask.bill) return ask
         scope.launch { runCatching { answer(ask, true) } }
         return null
@@ -576,8 +576,11 @@ object LiteBackend : ChatBackend {
     override fun drop(contextId: String) = LiteLink.drop(contextId)
 }
 
-/** L8: a command of the agent in [chat] that waits for the user's Allow or Deny. G2: a picture, when [bill] names who bills it. */
-data class LiteAsk(val chat: String, val id: Int, val command: String, val bill: String = "")
+/**
+ * L8: a command of the agent in [chat], or of a [helper] of it (E1), that waits for the user's Allow or Deny. G2: a
+ * picture, when [bill] names who bills it.
+ */
+data class LiteAsk(val chat: String, val id: Int, val command: String, val bill: String = "", val helper: Boolean = false)
 
 /**
  * L9: [last] = the tokens of the last turn (all its model requests), [total] = the chat's, kept across restarts;

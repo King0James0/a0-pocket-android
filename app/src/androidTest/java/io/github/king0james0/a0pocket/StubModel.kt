@@ -38,7 +38,9 @@ import kotlin.concurrent.thread
  * - with "draw a cat": one terminal call that draws `cat.png`, writes `notes.txt`, shows itself the picture with A0
  *   Lite's `image` and makes a link that leads out of the work folder ([CAT]); then a reply that names all of them
  *   ([CAT_REPLY]); a picture of the user's: "I see a picture.";
- * - `call <tool> {arguments}`: that tool with those arguments; with "in short" the reply after it is only "Done.";
+ * - `call <tool> {arguments}`: that tool with those arguments, one call for each such line; with "in short" the reply after
+ *   it is only "Done."; with "heavy" the reply counts 5,000 tokens and not 133;
+ * - with "<part>" (a helper that reads a document): "code is <number>" when the part has one, else "NOTHING";
  * - any other user message: one terminal call, `ls` plus a check that the key is not in the shell;
  * - after a tool result: "The tool said: " and the start of what it printed.
  */
@@ -133,32 +135,33 @@ class StubModel(private val delayMs: Long = 0, own: ThrowawayCa.Issued? = null, 
         Thread.sleep(delayMs)
         if (window > 0 && body.size / 2 > window) return send(out, "400 Bad Request", "application/json", """{"error":{"code":400,"message":"request (${body.size / 2} tokens) exceeds the available context size ($window tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":${body.size / 2},"n_ctx":$window}}""")
         if (blind && "image_url" in String(body)) return send(out, "400 Bad Request", "application/json", """{"error":{"message":"the stub takes no pictures"}}""")
-        if (role == "user" && "fail" in text) return send(out, "400 Bad Request", "application/json", """{"error":{"message":"the stub refused this"}}""")
+        val own = role == "user" && !text.startsWith("call helper")             // E1: the words in a helper's job are for the helper
+        if (own && "fail" in text) return send(out, "400 Bad Request", "application/json", """{"error":{"message":"the stub refused this"}}""")
         out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
         fun event(e: JsonObject) { out.write("data: $e\n\n".toByteArray()); out.flush() }
         fun piece(s: String) = event(buildJsonObject { putJsonArray("choices") { addJsonObject { putJsonObject("delta") { put("content", s) } } } })
         when {
-            role == "user" && "slow" in text -> for (i in 0 until if ("slow long" in text) 160 else 40) { piece("slow$i "); Thread.sleep(250) }
+            role == "user" && "<part>" in text -> piece(Regex("code is \\d+").find(text)?.value ?: "NOTHING")      // E1: a helper that reads
+            own && "slow" in text -> for (i in 0 until if ("slow long" in text) 160 else 40) { piece("slow$i "); Thread.sleep(250) }
             role == "user" && "image_url" in text ->
                 piece(if (messages.getOrNull(messages.size - 2)?.jsonObject?.get("role") == JsonPrimitive("tool")) CAT_REPLY else "I see a picture.")
             role == "user" && ("[An image was here" in text || "Files: uploads/" in text) -> piece("I see no picture.")
             role == "user" -> event(buildJsonObject {
-                putJsonArray("choices") { addJsonObject { putJsonObject("delta") { putJsonArray("tool_calls") { addJsonObject {
-                    put("index", 0); put("id", "call_${requests.size}"); put("type", "function")
-                    val command = if ("python" in text) python() else if ("draw a cat" in text) CAT else COMMAND
-                    val call = Regex("^call (\\w+) (\\{.*\\})").find(text)?.destructured
-                    putJsonObject("function") {
-                        put("name", call?.component1() ?: "terminal")
-                        put("arguments", call?.component2() ?: buildJsonObject { put("command", command) }.toString())
-                    }
-                } } } } }
+                val command = if ("python" in text) python() else if ("draw a cat" in text) CAT else COMMAND
+                val calls = Regex("^call (\\w+) (\\{.*\\})", RegexOption.MULTILINE).findAll(text).map { it.groupValues[1] to it.groupValues[2] }.toList()
+                    .ifEmpty { listOf("terminal" to buildJsonObject { put("command", command) }.toString()) }
+                putJsonArray("choices") { addJsonObject { putJsonObject("delta") { putJsonArray("tool_calls") { calls.forEachIndexed { i, (name, arguments) -> addJsonObject {
+                    put("index", i); put("id", "call_${requests.size}_$i"); put("type", "function")
+                    putJsonObject("function") { put("name", name); put("arguments", arguments) }
+                } } } } } }
             })
             role == "tool" && "in short" in messages.last { it.jsonObject["role"] == JsonPrimitive("user") }.toString() -> piece("Done.")
             else -> listOf("The tool ","said: ", text.take(200).replace("\n", " | ")).forEach(::piece)
         }
         val user = messages.last { (it.jsonObject["role"] as JsonPrimitive).content == "user" }.jsonObject["content"].toString()
         if ("nousage" !in user)                        // L9: a provider that sends no token numbers
-            event(buildJsonObject { putJsonArray("choices") {}; putJsonObject("usage") { put("prompt_tokens", 111); put("completion_tokens", 22); put("total_tokens", 133) } })
+            event(buildJsonObject { putJsonArray("choices") {}; putJsonObject("usage") { put("prompt_tokens", 111); put("completion_tokens", 22); put("total_tokens", if ("heavy" in user) 5000 else 133) } })
+        if ("heavy" in user) Thread.sleep(700)          // E1: another answer's numbers can come before this one is over
         out.write("data: [DONE]\n\n".toByteArray())
         out.flush()
     }
