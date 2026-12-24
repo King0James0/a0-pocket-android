@@ -107,9 +107,7 @@ class WalkTest {
         try {
             setUpLite(InstrumentationRegistry.getInstrumentation().targetContext.applicationContext, stub, "sk-throwaway-${System.nanoTime()}")
             ConfigManager.commandMode = ConfigManager.CommandMode.ASK
-            // the first A0 Lite turn asks for the notification permission (L10); the tour shows that box, the walk grants it
-            InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
-                InstrumentationRegistry.getInstrumentation().targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+            grantNotices()
             ActivityScenario.launch(MainActivity::class.java).use {
                 waitFor("Screen 1") { shown(FirstStartText.LITE, exact = true) }
                 noDemo()
@@ -126,8 +124,13 @@ class WalkTest {
         } finally { stub.close() }
     }
 
+    /** The first turn asks for the notification permission (L10, N1); the tour shows that box, the walk grants it. */
+    private fun grantNotices() = InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(
+        InstrumentationRegistry.getInstrumentation().targetContext.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+
     @Test
     fun chatTasksListAndSettings() {
+        grantNotices()
         var scenario = ActivityScenario.launch(MainActivity::class.java)
         try { walk { scenario.close(); scenario = ActivityScenario.launch(MainActivity::class.java) } } finally { scenario.close() }
     }

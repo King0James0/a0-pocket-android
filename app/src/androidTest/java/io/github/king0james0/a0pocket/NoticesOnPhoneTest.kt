@@ -12,6 +12,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.king0james0.a0pocket.api.PocketApi
+import io.github.king0james0.a0pocket.api.models.PocketSchedule
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.lite.LiteBackend
@@ -216,8 +218,58 @@ class NoticesOnPhoneTest {
         ConfigManager.liteMode = false
     }
 
+    /**
+     * N1 and N3 with a REAL Agent Zero (the door gate's throwaway, its stub model on "slow"): its live line, its own "running"
+     * and its scheduler, whose run the alarm finds. `a0pocket_url` and `a0pocket_code` as for the paired walk (BUILD_GATE.md).
+     */
+    @Test fun aRealServersReplyAndTask() {
+        val given = InstrumentationRegistry.getArguments()
+        val (url, code) = given.getString("a0pocket_url") to given.getString("a0pocket_code")
+        org.junit.Assume.assumeTrue(url != null && code != null)
+        val paired = runBlocking { PocketApi(url!!, { null }).pair(code!!, "notice test", "test") }
+        PocketServer.url = url; PocketServer.key = "${paired.deviceId}.${paired.key}"
+        ConfigManager.liteMode = false
+        ActivityScenario.launch(MainActivity::class.java).use {
+            until("the live line") { Live.line.state.value == io.github.king0james0.a0pocket.live.LineState.Live }
+            val chat = runBlocking { ChatsHub.sendOnce("new") { ChatsHub.firstSend(app, "hello from the notice test", emptyList()) } }!!
+            assertTrue("it runs for the server too", runBlocking { ChatsHub.serverApi().chatsList() }.chats.first { it.id == chat }.running)
+            home()
+            until("the quiet notice") { posted().any { it.id == ReplyWaitService.ID } }
+            until("the notice", 60_000) { notice(Notices.READY) != null }
+            assertEquals("the server's reply is over", false, runBlocking { ChatsHub.serverApi().chatsList() }.chats.first { it.id == chat }.running)
+            tap(notice(Notices.READY)!!)
+            until("the tap opens the chat with the reply") { Notices.onScreen(app) && ConfigManager.activeChatContext == chat && has("Door stub reply") }
+
+            val at = java.time.ZonedDateTime.now().plusMinutes(2)
+            runBlocking {
+                ChatsHub.serverApi().taskCreate("Notice test", "say hello", PocketSchedule("${at.minute}", "${at.hour}", timezone = at.zone.id))
+                TaskWatch.learn(ChatsHub.serverApi().tasksList().tasks)
+            }
+            home()
+            until("the scheduler's run, found by the alarm", 8 * 60_000) { notice("Task done: Notice test") != null }
+        }
+    }
+
     private fun task(next: OffsetDateTime?, state: String = "idle") =
         """{"uuid": "t1", "name": "Morning news", "state": "$state", "type": "scheduled", "next_run": ${next?.let { "\"$it\"" }}}"""
+
+    /** The alarm's own intent, as Android sends it at the time. */
+    private fun wake() = PendingIntent.getBroadcast(app, 0, Intent(app, TaskWakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE).send()
+
+    /** Found with a real Agent Zero (2026-12-24): with an empty list before it, the first result of all gave no notice. */
+    @Test fun theFirstResultOfAllGivesANotice() {
+        val agent = pair()
+        TaskWatch.clear()
+        agent.tasks = task(OffsetDateTime.now().plusHours(3))
+        ActivityScenario.launch(MainActivity::class.java).use {
+            until("the app learned the task") { alarm() }
+            Thread.sleep(1_000)
+            home()
+            agent.rows = """{"id": 1, "kind": "task_result", "context_id": "t1", "task_uuid": "t1", "title": "Morning news", "preview": "x", "created_at": 1.0, "read": false}"""
+            wake()
+            until("the notice", 40_000) { notice("Task done: Morning news") != null }
+        }
+    }
 
     @Test fun aTaskSetsOneAlarmAndItsResultGivesOneNotice() {
         val agent = pair()
@@ -232,8 +284,7 @@ class NoticesOnPhoneTest {
             home()
             agent.asked.clear()
             agent.rows = """{"id": 5, "kind": "task_result", "context_id": "t1", "task_uuid": "t1", "title": "Morning news", "preview": "secret text", "created_at": 1.0, "read": false},""" + agent.rows
-            // the alarm's own intent, as Android sends it at the time
-            PendingIntent.getBroadcast(app, 0, Intent(app, TaskWakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_NO_CREATE).send()
+            wake()
             until("the notice", 40_000) { notice("Task done: Morning news") != null }
             assertEquals("one notice, none for the old row", 1, posted().size)
             assertFalse(posted()[0].notification.extras.keySet().any { "${posted()[0].notification.extras.get(it)}".contains("secret") })

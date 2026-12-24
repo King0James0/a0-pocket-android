@@ -86,7 +86,13 @@ object TaskWatch {
 
     /** The app is on the screen: it learns the tasks, also those made on Agent Zero's web page. */
     fun refresh() {
-        if (off()) clear() else scope.launch { runCatching { ChatsHub.serverApi().tasksList().tasks }.onSuccess { learn(it) } }
+        if (off()) clear() else scope.launch {
+            runCatching {
+                learn(ChatsHub.serverApi().tasksList().tasks)
+                // what is there now is old, also when it is nothing: else the first result of all would count as old
+                if (!prefs.contains(K_SEEN)) seen(ChatsHub.serverApi().inboxList().items)
+            }.onFailure { LogCollector.w("TaskWatch", "no answer: ${it.message}") }
+        }
     }
 
     /** Every task list the app reads comes here. */
