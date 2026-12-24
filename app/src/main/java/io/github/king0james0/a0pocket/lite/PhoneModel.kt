@@ -39,22 +39,14 @@ import kotlin.coroutines.coroutineContext
  * for it too, so no other app on the phone can use it.
  */
 object PhoneModel {
-    /**
-     * One model of the list. It joins only after it was tested on a real phone; [memory] is what the phone must have.
-     * [old]: shown only to someone who has its file, to use on or to delete.
-     */
-    data class Entry(val name: String, val file: String, val bytes: Long, val memory: Long, val url: String, val sha256: String, val licence: String,
-        val old: Boolean = false)
+    /** One model of the list. It joins only after it was tested on a real phone; [memory] is what the phone must have. */
+    data class Entry(val name: String, val file: String, val bytes: Long, val memory: Long, val url: String, val sha256: String, val licence: String)
 
     val LIST = listOf(
-        // trained for A0 Lite (James, 2026-12-24). Measured on a phone: 2.2 GB with a context of 16,384; more with [CONTEXT]
-        Entry("Qwen3.5 0.8B for A0 Lite", "a0lite-qwen3.5-0.8b-Q4_0.gguf", 501_455_936, 3_000_000_000,
-            "https://github.com/King0James0/a0-pocket-android/releases/download/phone-model-1/a0lite-qwen3.5-0.8b-Q4_0.gguf",
-            "814c43be41e9488fe98c536123e719b9bcb77de8e4c7d576e3b94b00df21b1f6",
-            "Apache 2.0, Copyright 2026 Alibaba Cloud. Changed: trained for A0 Lite"),
+        // the engine was measured at 2.2 GB on a phone with a context of 16,384; it takes more with [CONTEXT]
         Entry("Qwen3.5 0.8B", "Qwen3.5-0.8B-Q4_0.gguf", 507_154_688, 3_000_000_000,
             "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/6ab461498e2023f6e3c1baea90a8f0fe38ab64d0/Qwen3.5-0.8B-Q4_0.gguf",
-            "444406ddd926550c724ec18d5120a9d40ded44908a063b0e66e9a7e5464c652c", "Apache 2.0, Copyright 2026 Alibaba Cloud", old = true),
+            "444406ddd926550c724ec18d5120a9d40ded44908a063b0e66e9a7e5464c652c", "Apache 2.0, Copyright 2026 Alibaba Cloud"),
     )
 
     const val DAMAGED = "The download was damaged, so the app deleted it. Try again."
@@ -76,11 +68,11 @@ object PhoneModel {
     /** Whether this phone's processor has the engine; without it the choice is not shown. */
     fun available(context: Context) = engine(context).isFile
 
-    /** The models this phone has the memory for, and of the old ones only those that are here. */
+    /** The models this phone has the memory for. */
     fun fitting(context: Context, list: List<Entry> = LIST): List<Entry> {
         val info = ActivityManager.MemoryInfo()
         (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info)
-        return fitting(info.totalMem, list).filter { !it.old || file(context, it).isFile }
+        return fitting(info.totalMem, list)
     }
 
     internal fun fitting(memory: Long, list: List<Entry>) = list.filter { it.memory <= memory }

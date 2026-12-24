@@ -59,7 +59,7 @@ object FirstStartText {
         "What leaves your phone." to "Your messages, the pictures and files you add, and the output of commands go to the model " +
             "provider you chose (for example Anthropic, OpenAI, Google, xAI, or your own server). What A0 Lite remembers about you " +
             "goes to that provider with every chat. With Claude, OpenAI, a ChatGPT plan or Gemini, a web search runs at that " +
-            "provider. With any other model, your question goes to DuckDuckGo, Bing, Brave or Yahoo. A website that A0 Lite reads " +
+            "provider. With any other model, your question goes to DuckDuckGo, Bing or Yahoo. A website that A0 Lite reads " +
             "sees a visit from your phone. A picture request goes to the picture company you chose. " +
             "A voice note goes to Gemini as sound, or to OpenAI to be written out if you use an OpenAI API key. With any " +
             "other model, your phone's own speech service writes it out; on some phones that service sends the sound to its maker, " +

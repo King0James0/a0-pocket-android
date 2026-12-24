@@ -35,7 +35,7 @@ class FirstStartTextTest {
     @Test fun theA0LitePagesTellOfPicturesVoiceAndSearch() {
         val lite = FirstStartText.ABOUT_LITE.toMap()
         for (words in listOf("the pictures and files you add", "a web search runs at that provider.", "A voice note goes to Gemini as sound",
-            "often Google", "DuckDuckGo, Bing, Brave or Yahoo", "What A0 Lite remembers about you goes to that provider", "A picture request goes to",
+            "often Google", "DuckDuckGo, Bing or Yahoo", "What A0 Lite remembers about you goes to that provider", "A picture request goes to",
             "your messages stay on the phone, but web searches and web pages still use the internet")) assertTrue(words, words in lite["What leaves your phone."]!!)
         assertTrue("photos, videos, voice notes and files" in lite["What it can do on a phone."]!!)
         assertTrue("your provider's own page has the prices" in lite["What it costs."]!!)

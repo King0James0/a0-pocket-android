@@ -51,24 +51,10 @@ class PhoneModelPageTest {
         ui.setContent { LiteModelScreen(onBack = {}) }
         ui.onNodeWithText("This phone").performScrollTo().performClick()
         see("Download a phone model")
-        see("Qwen3.5 0.8B for A0 Lite. Tested. Download: 501 MB. Needs 3 GB of memory. Licence: Apache 2.0, Copyright 2026 Alibaba Cloud. Changed: trained for A0 Lite.")
-        see("This downloads 501 MB. Use Wi-Fi if your mobile data is limited.")
-        assertEquals("the old model is not offered", 0, count("Qwen3.5 0.8B. Tested."))
+        see("Qwen3.5 0.8B. Tested. Download: 507 MB. Needs 3 GB of memory. Licence: Apache 2.0, Copyright 2026 Alibaba Cloud.")
+        see("This downloads 507 MB. Use Wi-Fi if your mobile data is limited.")
         for (gone in listOf("API key", "Test", "Save")) assertEquals("a phone model has no $gone", 0, ui.onAllNodes(hasText(gone)).fetchSemanticsNodes().size)
         shot("6-phone-model")
-    }
-
-    /** Someone with the model of 0.3.1 keeps it until they delete it. */
-    @Test fun theOldModelStaysWhereItIsAndGoesWhenDeleted() {
-        val old = PhoneModel.LIST.single { it.old }
-        val file = PhoneModel.file(app, old).apply { parentFile!!.mkdirs(); writeText("x") }
-        val used = mutableListOf<String?>()
-        ui.setContent { Column { PhoneModels(inUse = old.name) { used += it?.name } } }
-        see("Qwen3.5 0.8B. Tested."); see("In use"); see("Qwen3.5 0.8B for A0 Lite."); shot("9-old-model")
-        ui.onNodeWithText("Delete the model").performClick()
-        ui.waitUntil("the old model goes", 5_000) { count("Qwen3.5 0.8B. Tested.") == 0 }
-        assertEquals(listOf<String?>(null), used)
-        assertTrue(!file.exists())
     }
 
     @Test fun aDownloadIsCheckedBeforeItCanBeUsed() {

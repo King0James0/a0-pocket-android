@@ -79,8 +79,7 @@ class PhoneModelTest {
     @Test fun aModelTooBigForThePhoneIsNotOffered() {
         assertEquals(PhoneModel.LIST, PhoneModel.fitting(7_300_000_000, PhoneModel.LIST))
         assertEquals(emptyList<Entry>(), PhoneModel.fitting(2_900_000_000, PhoneModel.LIST))
-        for (e in PhoneModel.LIST) assertTrue(e.name, e.url.startsWith("https://") && Regex("[0-9a-f]{64}").matches(e.sha256) && e.url.endsWith("/${e.file}"))
-        assertEquals("one model to download", 1, PhoneModel.LIST.count { !it.old })
+        for (e in PhoneModel.LIST) assertTrue(e.name, e.url.startsWith("https://") && Regex("[0-9a-f]{64}").matches(e.sha256) && Regex("/resolve/[0-9a-f]{40}/").containsMatchIn(e.url))
     }
 
     @Test fun theEngineUsesTheStrongCoresOfAnyPhone() {

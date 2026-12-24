@@ -60,7 +60,7 @@ object LiteModelText {
         Kind.CHATGPT -> "A0 Lite can search the web at OpenAI, if your plan allows it. Searches count against your plan's usage limits."
         Kind.CLAUDE -> "A0 Lite can search the web at Anthropic. Anthropic can bill it."
         Kind.GEMINI -> "A0 Lite can search the web at Google. Google can bill it. A voice note or a video uses tokens."
-        Kind.GROK, Kind.OWN -> "With this provider, A0 Lite searches the web with DuckDuckGo, Bing, Brave or Yahoo."
+        Kind.GROK, Kind.OWN -> "With this provider, A0 Lite searches the web with DuckDuckGo, Bing or Yahoo."
         Kind.PHONE -> null
     }
 
@@ -316,7 +316,7 @@ internal fun PhoneModels(inUse: String?, list: List<PhoneModel.Entry> = PhoneMod
     val download by PhoneModel.download.collectAsStateWithLifecycle()
     val problem by PhoneModel.problem.collectAsStateWithLifecycle()
     var deleted by remember { mutableStateOf(0) }                            // reads the folder again after a delete
-    val fitting = remember(list, deleted) { PhoneModel.fitting(context, list) }
+    val fitting = remember(list) { PhoneModel.fitting(context, list) }
     Text("Download a phone model", color = A0PocketColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp))
     if (fitting.isEmpty()) Text(LiteModelText.TOO_BIG, color = A0PocketColors.TextSecondary, fontSize = 13.sp)
     fitting.forEach { e ->
