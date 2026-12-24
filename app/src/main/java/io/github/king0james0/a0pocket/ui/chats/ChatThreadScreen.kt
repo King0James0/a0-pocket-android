@@ -39,6 +39,7 @@ import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
 import io.github.king0james0.a0pocket.chats.MenuText
 import io.github.king0james0.a0pocket.chats.Queued
+import io.github.king0james0.a0pocket.chats.paced
 import io.github.king0james0.a0pocket.lite.LiteLink
 import io.github.king0james0.a0pocket.ui.components.A0PocketScaffold
 import io.github.king0james0.a0pocket.ui.components.PocketButton
@@ -122,7 +123,8 @@ fun ChatThreadScreen(contextId: String?, title: String, onMenu: () -> Unit, onCr
         }
         return
     }
-    val view by ChatsHub.store.view(contextId).collectAsStateWithLifecycle()
+    val state = ChatsHub.store.view(contextId)
+    val view by remember(state) { state.paced() }.collectAsStateWithLifecycle(state.value)
     LaunchedEffect(contextId) { ChatsHub.store.open(contextId) }
     val rows = rowsOf(view.messages, view.queue, view.running, view.activity)
     val list = rememberLazyListState()

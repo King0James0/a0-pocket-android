@@ -35,6 +35,7 @@ import com.mikepenz.markdown.compose.elements.MarkdownText
 import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
+import com.mikepenz.markdown.model.markdownAnimations
 import com.mikepenz.markdown.model.markdownAnnotator
 import io.github.king0james0.a0pocket.chats.ChatsHub
 import io.github.king0james0.a0pocket.config.ConfigManager
@@ -107,6 +108,8 @@ fun ReplyText(text: String) {
                 quote = t.bodyLarge.copy(fontStyle = FontStyle.Italic),
                 link = t.bodyLarge.copy(textDecoration = TextDecoration.Underline)),
             modifier = Modifier.fillMaxWidth(),
+            // the library slides the text to its new size: with a reply that grows, that drew the screen for every frame
+            animations = markdownAnimations(animateTextSize = { this }),
             annotator = markdownAnnotator { content, node -> dollarText(content, node)?.let { append(it); true } ?: false },
             components = markdownComponents(table = { model ->
                 val rows = tableCells(model.node)

@@ -53,6 +53,14 @@ object PhoneModel {
     const val STOPPED = "Android stopped the phone model to free memory. Close other apps and send the message again."
     const val CONTEXT = 32_768                            // tokens (James, 2026-12-24: "32k not 16k")
 
+    /**
+     * How the model picks its words. The engine's own values let a long story say the same sentences without end (James's
+     * phone, 2026-12-24; 3 of 12 stories on a PC). With these 1 of 24 did (empty lines), and tools were used as well as before
+     * (72 of 90 questions right, 71 before). The model card's penalty of 2.0 stops it too, but tools were used less. -n ends
+     * an answer that does not end by itself.
+     */
+    private val WRITING = arrayOf("--temp", "0.6", "--top-k", "20", "--presence-penalty", "1.0", "--repeat-last-n", "1024", "-n", "4096")
+
     data class Download(val file: String, val got: Long, val total: Long)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -162,7 +170,8 @@ object PhoneModel {
         val port = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { it.localPort }
         val process = ProcessBuilder(engine(context).path, "-m", file(context, entry).path, "--host", "127.0.0.1", "--port", "$port",
             "--ssl-cert-file", cert.path, "--ssl-key-file", key.path, "--jinja", "-np", "1", "-c", "$CONTEXT", "-t", "${threads()}",
-            "--cache-ram", "256")                         // MB for the text of other chats and helpers; the engine's own limit is 8 GB
+            "--cache-ram", "256",                         // MB for the text of other chats and helpers; the engine's own limit is 8 GB
+            *WRITING)
             .directory(run).redirectErrorStream(true).redirectOutput(File(run, "engine.log"))
             .apply { environment()["LD_LIBRARY_PATH"] = context.applicationInfo.nativeLibraryDir; environment()["LLAMA_API_KEY"] = secret }
             .start()

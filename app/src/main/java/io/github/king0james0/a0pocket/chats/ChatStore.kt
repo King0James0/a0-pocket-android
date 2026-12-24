@@ -7,8 +7,11 @@ import io.github.king0james0.a0pocket.api.models.PocketMessage
 import io.github.king0james0.a0pocket.api.models.PocketSent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -65,6 +68,12 @@ data class ChatView(
     val gone: Boolean = false,
     val error: String? = null,
 )
+
+/**
+ * The chat as the screen draws it: while the agent works, at most four times a second, the newest state each time. A reply
+ * that grows comes piece by piece, and the whole reply was drawn again for each piece: a full core (James's phone, 2026-12-24).
+ */
+fun StateFlow<ChatView>.paced(): Flow<ChatView> = transform { emit(it); if (it.running) delay(250) }
 
 /**
  * Every chat's state, kept PER CHAT (old bug B11: one shared "streaming" flag showed chat A's pause pill

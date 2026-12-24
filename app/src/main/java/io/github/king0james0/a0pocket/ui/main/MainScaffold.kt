@@ -59,6 +59,8 @@ import io.github.king0james0.a0pocket.ui.tasks.TaskComposerScreen
 import io.github.king0james0.a0pocket.ui.tasks.TasksScreen
 import io.github.king0james0.a0pocket.ui.terminal.TerminalScreen
 import io.github.king0james0.a0pocket.ui.theme.A0PocketColors
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val ROUTE_CHAT = "chat"
@@ -104,12 +106,13 @@ fun MainScaffold(onForgotten: () -> Unit = {}, onSetup: (lite: Boolean) -> Unit 
     val projects by ChatsHub.projects.collectAsStateWithLifecycle()                    // B5a: the folders
     val foldersOff by ChatsHub.foldersOff.collectAsStateWithLifecycle()
     val openView = remember(activeContextId) { ChatsHub.store.view(activeContextId.ifBlank { "-" }) }
-    val view by openView.collectAsStateWithLifecycle()
-    val streaming = view.running
+    // only these two: a reply that grows must not draw the whole main screen again for each piece
+    val streaming by remember(openView) { openView.map { it.running }.distinctUntilChanged() }.collectAsStateWithLifecycle(openView.value.running)
+    val version by remember(openView) { openView.map { it.logVersion }.distinctUntilChanged() }.collectAsStateWithLifecycle(openView.value.logVersion)
 
     // N4: what the open chat shows is read
-    LaunchedEffect(openId, view.logVersion) {
-        val v = view.logVersion
+    LaunchedEffect(openId, version) {
+        val v = version
         if (openId.isNotBlank() && v != null) ConfigManager.markSeen(openId, v)
     }
 

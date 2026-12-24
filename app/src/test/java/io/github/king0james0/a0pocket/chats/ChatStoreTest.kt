@@ -7,6 +7,8 @@ import io.github.king0james0.a0pocket.api.models.PocketSent
 import io.github.king0james0.a0pocket.ui.chats.Row_
 import io.github.king0james0.a0pocket.ui.chats.rowsOf
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
@@ -212,6 +214,26 @@ class ChatStoreTest {
         repeat(5) { yield() }
         assertEquals(before + 1, f.histories)
         assertTrue(s.view("a").value.messages.isEmpty())
+    }
+
+    /** A growing reply (James's phone, 2026-12-24: a full core): few drawings, the first at once, and the end is never lost. */
+    @Test
+    fun aGrowingReplyIsDrawnAFewTimesASecond() = runBlocking {
+        val chat = MutableStateFlow(ChatView("a"))
+        val drawn = mutableListOf<ChatView>()
+        val screen = launch { chat.paced().collect { drawn += it } }
+        yield()
+        for (n in 1..60) {
+            chat.value = ChatView("a", listOf(Bubble(0, "m", "assistant", "x".repeat(n), 0.0, false)), running = true)
+            delay(10)
+            if (n == 1) assertEquals("the first piece shows at once", "x", drawn.last().messages.single().text)
+        }
+        chat.value = chat.value.copy(running = false)
+        delay(600)
+        screen.cancel()
+        assertTrue("60 pieces, ${drawn.size} drawings", drawn.size in 3..10)
+        assertEquals(60, drawn.last().messages.single().text.length)
+        assertFalse(drawn.last().running)
     }
 
     /** B20: the working row is IN the list (after the messages), and day lines split the days. */
