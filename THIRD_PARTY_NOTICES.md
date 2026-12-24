@@ -1,6 +1,6 @@
 # Third-party notices
 
-A0 Pocket 0.3.1 for Android includes the 155 libraries below in its release APK. The app's About screen lists the same libraries.
+A0 Pocket 0.3.2 for Android includes the 155 libraries below in its release APK. The app's About screen lists the same libraries.
 
 Made by `python tools/third_party_notice.py` from the release build's dependencies.
 
