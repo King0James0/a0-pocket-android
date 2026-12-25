@@ -2,7 +2,20 @@
 
 Known gaps, each with the bar that closes it. Newest first.
 
-- **OPEN (0.3.2, James 2026-12-22)** **A0 Lite cannot make a realistic picture.** It finds a photo on the web or
+- **OPEN (James 2026-12-25: later)** **An A0 Lite chat may stop when the phone locks.** Phone test of 0.3.2: one of
+  three chats stopped, and after "resume" the model made something up. Minimizing the app and switching apps or
+  chats works. Likely cause, by reading, not proven on a phone: the app holds no wake lock, and a foreground service
+  alone does not keep the processor awake. Bar: (1) the cause proven on a phone without a cable: its sleep times
+  against the app's log. (2) Then a partial wake lock in `A0LiteService` only while a turn runs, none while it waits
+  for the user's answer, released at the end; it needs the permission `WAKE_LOCK`. (3) What the model gets after a
+  stopped turn is known, and it does not fill the gap with invented facts. (4) `ReplyWaitService` is checked for the
+  same gap. A long turn ends with the phone locked.
+- **IDEA (James 2026-12-24)** **An optional Brave Search key** for the free web search. Without a key the search stays
+  as it is.
+- **IDEA** **A better phone model.** A model trained for A0 Lite used the tools better but lost its plain writing, so
+  0.3.2 keeps the untrained one. A mix of both kept the tool skill and writes readably, with mistakes. Bar: whole jobs,
+  plain writing and Spanish are tested, on a phone too, before it goes into the app.
+- **RELEASED 2026-12-25 in v0.3.2 (tag on 136cfc0). BUILT in commit a7b32d1; checked against stand-in providers only, a real paid picture is not tested** **A0 Lite cannot make a realistic picture.** It finds a photo on the web or
   draws one with code. OpenAI lists image generation as unsupported for a ChatGPT plan in another app. Bar: with
   an API key of a provider that makes pictures, "create a picture of a dog" gives a made picture in the chat; the
   cost is named before the first use; without such a key the drawing with code stays.
@@ -42,7 +55,7 @@ Known gaps, each with the bar that closes it. Newest first.
   (key or ChatGPT plan) the model's own web search is on and a price question is answered with sources;
   Claude and Gemini are checked for the same, each documented choice named in the plan. Checked against a
   stub and once by James.
-- **OPEN (0.3.2, James 2026-12-21, his pick "A")** **A0 Lite has no memory across chats and cannot read
+- **RELEASED 2026-12-25 in v0.3.2 (tag on 136cfc0). BUILT in commits f72faa7 (documents), bf427f3 (memory) and af534a3 (helpers); web pages are read since e6ee20e, a browser that clicks and logs in is not planned** **A0 Lite has no memory across chats and cannot read
   PDF or Office files**, which Agent Zero v2.16 does (`plugins/_memory`, `tools/document_query.py`,
   `plugins/_office`). Helper agents (`tools/call_subordinate.py`) and the browser (`plugins/_browser`) come
   later. Bar: written in the 0.3.2 plan.
